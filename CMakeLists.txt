@@ -11,7 +11,7 @@ option(PICO_DISPLAY_ST7789 "Pico ST7789 display support (pio)" ON)
 set(PICO_DISPLAY_ROTATION "0" CACHE STRING "Pico display rotation (0, 90, 180, 270)")
 
 # libpico2d default board is adafruit feather rp2040
-if (DEFINED ENV{PICO_SDK_PATH})
+if (NOT PLATFORM_LINUX)
     if (NOT PICO_BOARD)
         #set(PICO_BOARD "adafruit_feather_rp2040" CACHE STRING "" FORCE) # v1.0 rev board
         set(PICO_BOARD "waveshare_rp2040_plus_16mb" CACHE STRING "" FORCE) # v1.1 rev board

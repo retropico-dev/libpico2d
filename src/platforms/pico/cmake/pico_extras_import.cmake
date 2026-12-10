@@ -25,10 +25,17 @@ if (NOT PICO_EXTRAS_PATH)
         if (PICO_EXTRAS_FETCH_FROM_GIT_PATH)
             get_filename_component(FETCHCONTENT_BASE_DIR "${PICO_EXTRAS_FETCH_FROM_GIT_PATH}" REALPATH BASE_DIR "${CMAKE_SOURCE_DIR}")
         endif ()
+        if (NOT PICO_EXTRAS_FETCH_FROM_GIT_TAG)
+            if (PICO_SDK_VERSION_STRING)
+                set(PICO_EXTRAS_FETCH_FROM_GIT_TAG "sdk-${PICO_SDK_VERSION_STRING}")
+            else ()
+                set(PICO_EXTRAS_FETCH_FROM_GIT_TAG master)
+            endif ()
+        endif ()
         FetchContent_Declare(
                 pico_extras
                 GIT_REPOSITORY https://github.com/raspberrypi/pico-extras
-                GIT_TAG master
+                GIT_TAG ${PICO_EXTRAS_FETCH_FROM_GIT_TAG}
         )
         if (NOT pico_extras)
             message("Downloading Raspberry Pi Pico Extras")

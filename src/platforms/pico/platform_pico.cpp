@@ -11,6 +11,26 @@
 #include "platform.h"
 #include "platform_pico.h"
 
+#if defined(PICO_RP2350)
+#include <hardware/structs/qmi.h>
+#include <hardware/sync.h>
+
+// Flash (QMI window 0) clock = sys clock / divider: raise the divider *before* raising the sys
+// clock so the flash stays within ~133 MHz (the boot divider would give 200 MHz at 399 MHz).
+static void __no_inline_not_in_flash_func(flash_set_timing_for)(uint32_t sys_khz) {
+    uint32_t div = (sys_khz + 133000 - 1) / 133000;
+    if (div < 2) div = 2;
+    const uint32_t irq = save_and_disable_interrupts();
+    uint32_t t = qmi_hw->m[0].timing;
+    t &= ~(QMI_M0_TIMING_CLKDIV_BITS | QMI_M0_TIMING_RXDELAY_BITS);
+    t |= (div << QMI_M0_TIMING_CLKDIV_LSB) | (2u << QMI_M0_TIMING_RXDELAY_LSB);
+    qmi_hw->m[0].timing = t;
+    __dsb();
+    __isb();
+    restore_interrupts(irq);
+}
+#endif
+
 using namespace p2d;
 
 // ??!!
@@ -49,12 +69,14 @@ PicoPlatform::PicoPlatform(const Display::Settings &displaySettings) : Platform(
     asm volatile("" ::: "memory");
 
     // set actual clock
+    flash_set_timing_for(333000);
     set_sys_clock_khz(333000, true);
     sleep_ms(10);
 #else
     vreg_set_voltage(VREG_VOLTAGE_1_30);
     busy_wait_at_least_cycles((SYS_CLK_VREG_VOLTAGE_AUTO_ADJUST_DELAY_US * static_cast<uint64_t>(XOSC_HZ)) / 1000000);
     // set actual clock
+    flash_set_timing_for(399000);
     set_sys_clock_khz(399000, true);
     sleep_ms(10);
 #endif

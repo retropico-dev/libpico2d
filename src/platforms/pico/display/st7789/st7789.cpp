@@ -214,6 +214,8 @@ void st7789_put32(uint32_t pixel) {
 }
 
 void st7789_set_cursor(uint16_t x, uint16_t y, uint16_t width, uint16_t height) {
+    // the window commands go through the same PIO: let a running pixel DMA finish first
+    dma_channel_wait_for_finish_blocking(dma_channel);
     st7789_lcd_set_cursor(x, y, width, height);
 }
 
