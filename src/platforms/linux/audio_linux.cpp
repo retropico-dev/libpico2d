@@ -45,7 +45,12 @@ void LinuxAudio::setup(uint16_t rate, uint16_t samples, uint8_t channels) {
 
 void LinuxAudio::play(const void *data, int samples) {
     if (!m_dev) return;
-    SDL_QueueAudio(m_dev, data, samples * m_channels * sizeof(int16_t));
+    const auto bytes = static_cast<Uint32>(samples * m_channels * sizeof(int16_t));
+    // block while more than ~3 buffers are queued, like the pico i2s output: the emulation is
+    // then paced by the audio clock instead of running at the display refresh rate
+    const Uint32 max_queued = 3 * static_cast<Uint32>(m_samples) * m_channels * sizeof(int16_t);
+    while (SDL_GetQueuedAudioSize(m_dev) > max_queued) SDL_Delay(1);
+    SDL_QueueAudio(m_dev, data, bytes);
 }
 
 LinuxAudio::~LinuxAudio() {
