@@ -31,52 +31,44 @@ void in_ram(Display::put)(const uint16_t *buffer, uint32_t count) {
 }
 
 void in_ram(Display::drawSurface)(Surface *surface, const Utility::Vec4i &bounds) {
-    if (!surface) return;
+    if (!surface || !surface->getPixels()) return;
 
-    if (surface->getSize() == Utility::Vec2i{bounds.w, bounds.h}) { // no scaling
-        auto isBitmap = surface->isBitmap();
-        auto pixels = surface->getPixels();
-        auto pitch = surface->getPitch();
-        auto height = surface->getSize().y;
-        auto width = std::min(surface->getSize().x, (int16_t) (m_renderSize.x - bounds.x));
+    const auto pixels = surface->getPixels();
+    const auto pitch = surface->getPitch();
+    const auto srcSize = surface->getSize();
+
+    if (srcSize == Utility::Vec2i{bounds.w, bounds.h}) { // no scaling
+        const bool isBitmap = surface->isBitmap();
+        // clip horizontally to the render area
+        const int16_t x0 = bounds.x < 0 ? (int16_t) -bounds.x : (int16_t) 0;
+        const int16_t width = (int16_t) (std::min(srcSize.x, (int16_t) (m_renderSize.x - bounds.x)) - x0);
         if (width <= 0) return;
         for (int16_t y = 0; y < bounds.h; y++) {
-            // break if y is out of screen
+            // skip lines out of screen
             if (bounds.y + y < 0 || bounds.y + y >= m_renderSize.y) continue;
-            // set cursor position
-            setCursor(bounds.x, (int16_t) (bounds.y + y));
-            // draw line
-            if (isBitmap) {
-                // invert Y axis
-                if (surface->isAlphaEnabled())
-                    put((uint16_t *) (pixels + (height - y - 1) * pitch), width);
-                else
-                    putFast((uint16_t *) (pixels + (height - y - 1) * pitch), width);
-            } else {
-                if (surface->isAlphaEnabled())
-                    put((uint16_t *) (pixels + y * pitch), width);
-                else
-                    putFast((uint16_t *) (pixels + y * pitch), width);
-            }
+            setCursor((int16_t) (bounds.x + x0), (int16_t) (bounds.y + y));
+            // bitmaps are stored bottom-up
+            const int16_t row = isBitmap ? (int16_t) (srcSize.y - y - 1) : y;
+            const auto line = (uint16_t *) (pixels + row * pitch) + x0;
+            if (surface->isAlphaEnabled())
+                put(line, width);
+            else
+                putFast(line, width);
         }
     } else {
         // nearest-neighbor scaling
-        int x, y;
-        auto pitch = surface->getPitch();
-        auto bpp = surface->getBpp();
-        auto pixels = surface->getPixels();
-        auto srcSize = surface->getSize();
-        int xRatio = (srcSize.x << 16) / bounds.w + 1;
-        int yRatio = (srcSize.y << 16) / bounds.h + 1;
-
-        setCursor(bounds.x, bounds.y);
-
-        for (uint8_t i = 0; i < bounds.h; i++) {
-            for (uint8_t j = 0; j < bounds.w; j++) {
-                x = (j * xRatio) >> 16;
-                y = (i * yRatio) >> 16;
-                if (x >= bounds.w) setCursor(bounds.x, (int16_t) (bounds.y + i));
-                put(*(uint16_t *) (pixels + y * pitch + x * bpp));
+        if (bounds.w <= 0 || bounds.h <= 0) return;
+        const auto bpp = surface->getBpp();
+        const int xRatio = (srcSize.x << 16) / bounds.w + 1;
+        const int yRatio = (srcSize.y << 16) / bounds.h + 1;
+        for (int i = 0; i < bounds.h; i++) {
+            if (bounds.y + i < 0 || bounds.y + i >= m_renderSize.y) continue;
+            const int y = (i * yRatio) >> 16;
+            const auto line = pixels + (surface->isBitmap() ? srcSize.y - y - 1 : y) * pitch;
+            setCursor(bounds.x, (int16_t) (bounds.y + i));
+            for (int j = 0; j < bounds.w; j++) {
+                const int x = (j * xRatio) >> 16;
+                put(*(uint16_t *) (line + x * bpp));
             }
         }
     }

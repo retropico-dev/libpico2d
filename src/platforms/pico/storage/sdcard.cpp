@@ -15,7 +15,10 @@
 #include "pinout.h"
 #include "spi.pio.h"
 
-#define SD_TIMEOUT 10
+// ms: a card can stay busy up to 250 ms (SDSC) / 500 ms (SDHC) after a write or a stop command
+#define SD_TIMEOUT 500
+#define SD_READ_TIMEOUT 100     // data token after a read command (spec: 100 ms)
+#define SD_INIT_TIMEOUT 1000    // ACMD41 initialisation (spec: 1 s)
 
 static PIO sd_pio = SD_PIO;
 static int sd_sm = SD_SM;
@@ -146,7 +149,7 @@ static uint8_t sd_command3_7(uint8_t cmd, uint32_t param, uint32_t &res_data, ui
 
 static bool sd_read_block(uint8_t *buffer, int len) {
     // wait for start token
-    absolute_time_t timeout_time = make_timeout_time_ms(SD_TIMEOUT * 10);
+    absolute_time_t timeout_time = make_timeout_time_ms(SD_READ_TIMEOUT);
 
     while (spi_transfer_byte(0xFF) != 0xFE) {
         if (absolute_time_diff_us(get_absolute_time(), timeout_time) <= 0)
@@ -177,8 +180,10 @@ static uint8_t sd_command_read_block(uint8_t cmd, uint32_t addr, uint8_t *buffer
         else if (cmd == 6) // SWITCH
             len = 64;
 
-        if (!sd_read_block(buffer, len))
+        if (!sd_read_block(buffer, len)) {
+            sd_end();   // release the card (CS) on errors too
             return 0xFF;
+        }
     }
 
     sd_end();
@@ -199,8 +204,11 @@ static uint8_t sd_command_read_block_multiple(uint8_t cmd, uint32_t addr, uint8_
         const int len = 512;
 
         while (count--) {
-            if (!sd_read_block(buffer, len))
+            if (!sd_read_block(buffer, len)) {
+                sd_write_command(12, 0, 1); // STOP_TRANSMISSION
+                sd_end();
                 return 0xFF;
+            }
 
             read += len;
             buffer += len;
@@ -250,8 +258,11 @@ static uint8_t sd_command_write_block(uint8_t cmd, uint32_t addr, const uint8_t 
             return 0xFF;
         }
 
-        // wait for not busy
-        while (spi_transfer_byte(0xFF) == 0);
+        // wait for not busy (MISO low while the card programs the block), with a timeout
+        if (!sd_wait_ready()) {
+            sd_end();
+            return 0xFF;
+        }
     }
 
     sd_end();
@@ -267,8 +278,8 @@ bool p2d::io_sdcard_init(float spiMhz) {
     // this will be called again if it fails
     if (!sd_io_initialised) {
         uint offset = pio_add_program(sd_pio, &spi_cpha0_program);
+        pio_sm_claim(sd_pio, sd_sm);
         //sd_sm = pio_claim_unused_sm(sd_pio, true);
-        //pio_sm_claim(sd_pio, sd_sm);
 
         pio_sm_config c = spi_cpha0_program_get_default_config(offset);
 
@@ -337,7 +348,12 @@ bool p2d::io_sdcard_init(float spiMhz) {
     }
 
     // init
+    const absolute_time_t init_timeout = make_timeout_time_ms(SD_INIT_TIMEOUT);
     while (res != 0) {
+        if (absolute_time_diff_us(get_absolute_time(), init_timeout) <= 0) {
+            printf("io_sdcard_init: ACMD41 timeout\r\n");
+            return false;
+        }
         res = sd_command1(55, 0, 0x65); // APP_CMD
 
         if (res == 0x1)
@@ -402,6 +418,7 @@ bool p2d::io_sdcard_init(float spiMhz) {
             clock_div /= 2; // successful switch, double speed
     }
 
+    if (clock_div < 1.0f) clock_div = 1.0f;
     pio_sm_set_clkdiv(sd_pio, sd_sm, clock_div);
     pio_sm_restart(sd_pio, sd_sm);
 

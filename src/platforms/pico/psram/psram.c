@@ -32,6 +32,7 @@
 
 #ifdef GPIO_PIN_PSRAM_CS
 
+#include <stdint.h>
 #include <string.h>
 #include <hardware/sync.h>
 #include <hardware/address_mapped.h>
@@ -381,6 +382,9 @@ void *__psram_realloc(void *ptr, size_t size) {
 
 void *__psram_calloc(size_t num, size_t size) {
     if (!__psram_heap_init() || !_mem_heap) {
+        return NULL;
+    }
+    if (size && num > SIZE_MAX / size) {
         return NULL;
     }
     void *ptr = tlsf_malloc(_mem_heap, num * size);

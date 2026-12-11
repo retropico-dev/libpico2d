@@ -42,6 +42,10 @@ namespace p2d {
 
         explicit Surface(const Io::File &file, bool useAlpha = false) {
             auto bmp = (BMPHeader *) file.getPtr();
+            if (!bmp || file.getLength() < sizeof(BMPHeader)) {
+                printf("Surface: bitmap file not loaded...\r\n");
+                return;
+            }
             if ((bmp->header[0] != 'B') || (bmp->header[1] != 'M')) {
                 printf("Surface: binary is not a bitmap dump...\r\n");
                 return;
@@ -57,13 +61,19 @@ namespace p2d {
                 return;
             }
 
-            auto padding = ((4 - (bmp->w * 3) % 4) % 4);
+            // BMP rows are padded to 4 bytes; a negative height means rows are stored top-down
+            const int32_t h = bmp->h < 0 ? -bmp->h : bmp->h;
+            const uint32_t pitch = ((uint32_t) bmp->w * m_bpp + 3) & ~3u;
+            if (bmp->data_offset + pitch * h > file.getLength()) {
+                printf("Surface(): bitmap file is truncated...\r\n");
+                return;
+            }
             p_buffer = (uint8_t *) file.getPtr() + bmp->data_offset;
-            m_size = {(int16_t) bmp->w, (int16_t) bmp->h};
-            m_pitch = (m_size.x * m_bpp) - padding;
+            m_size = {(int16_t) bmp->w, (int16_t) h};
+            m_pitch = (uint16_t) pitch;
             m_use_alpha = useAlpha;
             m_read_only = true;
-            m_is_bitmap = true;
+            m_is_bitmap = bmp->h > 0; // bottom-up rows: drawn with the Y axis inverted
 
             printf("Surface(): loaded bitmap (%i x %i @ %i bpp)\r\n",
                    bmp->w, bmp->h, bmp->bpp);

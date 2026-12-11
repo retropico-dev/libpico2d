@@ -16,6 +16,9 @@ void Widget::add(Widget *widget) {
 }
 
 void Widget::remove(Widget *widget) {
+    if (widget && widget->p_parent == this) {
+        widget->p_parent = nullptr;
+    }
     if (!p_childs.empty()) {
         p_childs.erase(std::remove(
                            p_childs.begin(), p_childs.end(), widget), p_childs.end());
@@ -124,12 +127,17 @@ void Widget::onDraw(const Utility::Vec4i &bounds) {
 }
 
 Widget::~Widget() {
-    for (const auto widget = p_childs.begin(); widget != p_childs.end();) {
-        if (*widget) {
-            delete (*widget);
+    // detach the children first: their destructors would otherwise call remove() on us
+    // while we iterate p_childs
+    std::vector<Widget *> childs;
+    childs.swap(p_childs);
+    for (const auto widget: childs) {
+        if (widget) {
+            widget->p_parent = nullptr;
+            delete widget;
         }
     }
-    p_childs.clear();
+
     if (p_parent) {
         p_parent->remove(this);
     }
