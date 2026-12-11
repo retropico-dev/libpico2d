@@ -6,7 +6,6 @@
 #include <pico/binary_info.h>
 #include <pico/multicore.h>
 #include <hardware/sync.h>
-#include <pico/flash.h>
 
 #include "utility.h"
 #include "io.h"
@@ -55,100 +54,48 @@ int32_t p2d::io_flash_read_sector(uint32_t offset, void *buffer) {
 }
 
 // https://github.com/raspberrypi/pico-sdk/blob/master/src/rp2_common/pico_btstack/btstack_flash_bank.c
-typedef struct {
-    bool op_is_erase;
-    uintptr_t offset;
-    uintptr_t buffer;
-    uintptr_t size;
-} mutation_operation_t;
+// Flash erase/program stop XIP (code and data in flash) for both cores: the display's core 1 and
+// any core 1 started by the application (registered with io_flash_set_core1_pause) are paused
+// first, and interrupts are disabled while the flash is busy.
+static void (*s_core1_pause)() = nullptr;
+static void (*s_core1_resume)() = nullptr;
 
-static void io_flash_bank_perform_flash_mutation_operation(void *param) {
-    auto mop = static_cast<const mutation_operation_t *>(param);
-    if (mop->op_is_erase) {
-        flash_range_erase(mop->offset, mop->size);
-    } else {
-        flash_range_program(mop->offset, (const uint8_t *) mop->buffer, mop->size);
-    }
+void p2d::io_flash_set_core1_pause(void (*pause)(), void (*resume)()) {
+    s_core1_pause = pause;
+    s_core1_resume = resume;
+}
+
+// erase [erase_offset, erase_offset + erase_size) then program size bytes at program_offset
+// (absolute flash offsets; erase_size may be 0, buffer may be null)
+static void flash_mutate(uint32_t erase_offset, uint32_t erase_size,
+                         uint32_t program_offset, const uint8_t *buffer, uint32_t size) {
+    p2d_display_pause();
+    if (s_core1_pause) s_core1_pause();
+    const auto status = save_and_disable_interrupts();
+    if (erase_size) flash_range_erase(erase_offset, erase_size);
+    if (buffer && size) flash_range_program(program_offset, buffer, size);
+    restore_interrupts(status);
+    if (s_core1_resume) s_core1_resume();
+    p2d_display_resume();
 }
 
 int32_t p2d::io_flash_write(uint32_t sector, uint32_t offset, const uint8_t *buffer, uint32_t size_bytes) {
-    //printf("io_flash_write: sector: %lu, offset: %lu, size: %lu (flash offset: 0x%08lx)\r\n",
-    //     sector, offset, size_bytes, flash_offset + sector * FLASH_SECTOR_SIZE);
-#if 0
-    p2d_display_pause();
-    mutation_operation_t mop{};
-
-    if (offset == 0) {
-        mop = {
-            .op_is_erase = true,
-            .offset = flash_offset + sector * FLASH_SECTOR_SIZE,
-            .size = FLASH_SECTOR_SIZE
-        };
-
-        flash_safe_execute(io_flash_bank_perform_flash_mutation_operation, &mop, UINT32_MAX);
-    }
-
-    mop = {
-        .op_is_erase = false,
-        .offset = flash_offset + sector * FLASH_SECTOR_SIZE + offset,
-        .buffer = reinterpret_cast<uintptr_t>(buffer),
-        .size = size_bytes
-    };
-
-    flash_safe_execute(io_flash_bank_perform_flash_mutation_operation, &mop, UINT32_MAX);
-#else
-    p2d_display_pause();
-    auto status = save_and_disable_interrupts();
-
-    if (offset == 0) flash_range_erase(flash_offset + sector * FLASH_SECTOR_SIZE, FLASH_SECTOR_SIZE);
-    flash_range_program(flash_offset + sector * FLASH_SECTOR_SIZE + offset, buffer, size_bytes);
-
-    restore_interrupts(status);
-    p2d_display_resume();
-#endif
-
+    // every flash sector starting inside the written range is erased first (a write at a non-zero
+    // offset keeps its first, partially written sector as is: the caller erased it)
+    const uint32_t start = flash_offset + sector * FLASH_SECTOR_SIZE + offset;
+    const uint32_t erase_start = (start + FLASH_SECTOR_SIZE - 1) & ~(FLASH_SECTOR_SIZE - 1);
+    const uint32_t erase_end = (start + size_bytes + FLASH_SECTOR_SIZE - 1) & ~(FLASH_SECTOR_SIZE - 1);
+    flash_mutate(erase_start, erase_end > erase_start ? erase_end - erase_start : 0,
+                 start, buffer, size_bytes);
     return (int32_t) size_bytes;
 }
 
 void p2d::io_flash_write_sector(uint32_t offset, const uint8_t *buffer) {
-#if 0
-    p2d_display_pause();
-    mutation_operation_t mop = {
-        .op_is_erase = true,
-        .offset = offset,
-        .size = FLASH_SECTOR_SIZE
-    };
-
-    flash_safe_execute(io_flash_bank_perform_flash_mutation_operation, &mop, UINT32_MAX);
-
-    mop = {
-        .op_is_erase = false,
-        .offset = offset,
-        .buffer = reinterpret_cast<uintptr_t>(buffer),
-        .size = FLASH_SECTOR_SIZE
-    };
-
-    flash_safe_execute(io_flash_bank_perform_flash_mutation_operation, &mop, UINT32_MAX);
-#else
-    p2d_display_pause();
-    auto status = save_and_disable_interrupts();
-
-    flash_range_erase(offset, FLASH_SECTOR_SIZE);
-    flash_range_program(offset, buffer, FLASH_SECTOR_SIZE);
-
-    restore_interrupts(status);
-    p2d_display_resume();
-#endif
+    flash_mutate(offset, FLASH_SECTOR_SIZE, offset, buffer, FLASH_SECTOR_SIZE);
 }
 
 void p2d::io_flash_erase_sector(uint32_t offset) {
-    p2d_display_pause();
-    auto status = save_and_disable_interrupts();
-
-    flash_range_erase(offset, FLASH_SECTOR_SIZE);
-
-    restore_interrupts(status);
-    p2d_display_resume();
+    flash_mutate(offset, FLASH_SECTOR_SIZE, 0, nullptr, 0);
 }
 
 void p2d::io_flash_exit() {

@@ -284,13 +284,13 @@ Io::ListBuffer in_ram(Io::getBufferedList)(const std::string &path, uint32_t fla
 
     return listBuffer;
 #else
-    char buffer[FLASH_SECTOR_SIZE / IO_MAX_PATH][IO_MAX_PATH];
+    // static: 4 KB would overflow core 0's 4 KB stack (scratch Y) into core 1's
+    static char buffer[FLASH_SECTOR_SIZE / IO_MAX_PATH][IO_MAX_PATH];
     uint32_t maxFilesPerWrite = FLASH_SECTOR_SIZE / IO_MAX_PATH;
     uint32_t offset = flashOffset;
     uint32_t count = 0, currentFile = 0;
     ListBuffer listBuffer;
 
-    // TODO: when in release mode (-O3, etc...) there is a bug on the first write, not sure why but data is corrupted...
 
     FatFs::list_files(path, [&count, &currentFile, &offset, &maxFilesPerWrite, &buffer](File::Info &file) {
         if (!(file.flags & File::Flags::Directory)) {

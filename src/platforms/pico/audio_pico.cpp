@@ -21,20 +21,27 @@ void PicoAudio::setup(uint16_t rate, uint16_t samples, uint8_t channels) {
     printf("PicoAudio::setup(DUMMY): rate: %i, samples: %i, channels: %i\r\n",
            m_rate, m_samples, m_channels);
 #else
+    // the i2s output (pio, dma, buffer pool) can only be set up once
+    if (p_producer_pool) {
+        if (rate != m_rate || samples != m_samples || channels != m_channels) {
+            printf("PicoAudio::setup: already set up (rate: %i, samples: %i, channels: %i), ignoring\r\n",
+                   m_rate, m_samples, m_channels);
+        }
+        return;
+    }
+
     Audio::setup(rate, samples, channels);
     printf("PicoAudio::setup: rate: %i, samples: %i, channels: %i\r\n",
            m_rate, m_samples, m_channels);
 
-    static audio_format_t audio_format = {
-            .sample_freq = rate,
-            .format = AUDIO_BUFFER_FORMAT_PCM_S16,
-            .channel_count = m_channels,
-    };
-
-    static struct audio_buffer_format producer_format = {
-            .format = &audio_format,
-            .sample_stride = (uint16_t) (m_channels * 2)
-    };
+    // referenced by the buffer pool and the i2s output: must outlive this call
+    static audio_format_t audio_format;
+    static audio_buffer_format producer_format;
+    audio_format.sample_freq = m_rate;
+    audio_format.format = AUDIO_BUFFER_FORMAT_PCM_S16;
+    audio_format.channel_count = m_channels;
+    producer_format.format = &audio_format;
+    producer_format.sample_stride = static_cast<uint16_t>(m_channels * 2);
 
     // audio_i2s_setup claims
     //uint8_t pio_sm = pio_claim_unused_sm(audio_pio, true);
@@ -72,7 +79,7 @@ void in_ram(PicoAudio::play)(const void *data, int samples) {
     // sync on audio
     const uint32_t frame_time = time_us_32() - dummy_frame_start;
     // target frame time
-    uint32_t target_frame_time = (samples * 1000000) / (m_rate);
+    const auto target_frame_time = static_cast<uint32_t>((static_cast<uint64_t>(samples) * 1000000) / m_rate);
     // if we completed the frame too quickly, sleep for the remaining time
     if (frame_time < target_frame_time) {
         sleep_us(target_frame_time - frame_time);
@@ -80,18 +87,26 @@ void in_ram(PicoAudio::play)(const void *data, int samples) {
     //
     dummy_frame_start = time_us_32();
 #else
-    auto buffer = take_audio_buffer(p_producer_pool, true);
-    auto sampleBuffer = (int16_t *) buffer->buffer->bytes;
-    if (m_volume == 100) {
-        memcpy(sampleBuffer, data, samples * sizeof(int16_t) * m_channels);
-    } else {
-        auto dataBuffer = (int16_t *) data;
-        for (uint_fast16_t i = 0; i < (uint_fast16_t) samples * m_channels; i++) {
-            sampleBuffer[i] = (int16_t) ((dataBuffer[i] * m_volume) / 100);
-        }
-    }
+    if (!p_producer_pool) return;
 
-    buffer->sample_count = samples;
-    give_audio_buffer(p_producer_pool, buffer);
+    // the pool buffers hold m_samples frames: larger writes are split
+    auto src = static_cast<const int16_t *>(data);
+    while (samples > 0) {
+        const int count = samples < m_samples ? samples : m_samples;
+        auto buffer = take_audio_buffer(p_producer_pool, true);
+        auto dst = reinterpret_cast<int16_t *>(buffer->buffer->bytes);
+        const uint32_t values = static_cast<uint32_t>(count) * m_channels;
+        if (m_volume == 100) {
+            memcpy(dst, src, values * sizeof(int16_t));
+        } else {
+            for (uint32_t i = 0; i < values; i++) {
+                dst[i] = static_cast<int16_t>((src[i] * m_volume) / 100);
+            }
+        }
+        buffer->sample_count = count;
+        give_audio_buffer(p_producer_pool, buffer);
+        src += values;
+        samples -= count;
+    }
 #endif
 }

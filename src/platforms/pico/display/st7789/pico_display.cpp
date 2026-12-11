@@ -122,12 +122,12 @@ __always_inline void PicoDisplay::clear() {
     if (m_clearColor == Black || m_clearColor == White) {
         memset(buffer, m_clearColor, p_surfaces[m_bufferIndex]->getPixelsSize());
     } else {
-        const int size = m_pitch * m_renderBounds.h;
+        const auto size = p_surfaces[m_bufferIndex]->getPixelsSize();   // not the (larger) display bounds
         uint64_t color64 = static_cast<uint64_t>(m_clearColor) << 48;
         color64 |= static_cast<uint64_t>(m_clearColor) << 32;
         color64 |= static_cast<uint64_t>(m_clearColor) << 16;
         color64 |= m_clearColor;
-        for (uint_fast16_t i = 0; i < size; i += 8) {
+        for (uint32_t i = 0; i + 8 <= size; i += 8) {
             *reinterpret_cast<uint64_t *>(buffer + i) = color64;
         }
     }
@@ -226,7 +226,7 @@ static void in_ram(draw)(Surface *surface) {
         // scale2x
         for (uint_fast16_t y = 0; y < maxHeight; y++) {
             for (uint_fast16_t i = 0; i < 2; i++) {
-                for (uint_fast16_t x = 0; x < maxWidth; x += 2) {
+                for (uint_fast16_t x = 0; x + 1 < maxWidth; x += 2) {
                     // line 1
                     const auto p1 = *reinterpret_cast<uint16_t *>(pixels + y * pitch + x * bpp);
                     st7789_put16(p1);

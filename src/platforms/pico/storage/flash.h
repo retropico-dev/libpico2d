@@ -30,6 +30,10 @@ namespace p2d {
 
     void io_flash_erase_sector(uint32_t offset);
 
+    // an application running its own code on core 1 registers how to stop / restart it: flash
+    // writes (saves, FatFs "flash:" device) call them around erase/program, as XIP is unavailable
+    void io_flash_set_core1_pause(void (*pause)(), void (*resume)());
+
     void io_flash_exit();
 }
 

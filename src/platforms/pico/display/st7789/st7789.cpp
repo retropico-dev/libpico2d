@@ -19,25 +19,6 @@ static uint32_t dma_channel = 0;
 
 uint16_t *frame_buffer;
 
-// used for pixel doubling
-static void __isr
-
-st7789_dma_irq_handler() {
-    /*
-    if (dma_channel_get_irq0_status(dma_channel)) {
-        dma_channel_acknowledge_irq0(dma_channel);
-
-        if (++cur_scanline > win_h / 2)
-            return;
-
-        auto count = cur_scanline == (win_h + 1) / 2 ? win_w / 4 : win_w / 2;
-
-        dma_channel_set_trans_count(dma_channel, count, false);
-        dma_channel_set_read_addr(dma_channel, upd_frame_buffer + (cur_scanline - 1) * (win_w / 2), true);
-    }
-    */
-}
-
 // https://github.com/32blit/32blit-sdk/blob/5849a3c84ec690229c282e7146192e70a7e9cf60/32blit-pico/st7789.cpp
 enum MADCTL : uint8_t {
     // writing to internal memory
@@ -66,8 +47,8 @@ static uint8_t st7789_init_seq[] = {
     2, 2, ST7789_COLMOD, ST7789_COLOR_MODE_16BIT, // Set colour mode to 16 bit (RGB565)
     2, 0, ST7789_MADCTL, static_cast<uint8_t>((ST7789_MADCTL_RGB | rotations[PICO_DISPLAY_ROTATION / 90])),
     // Set MADCTL
-    5, 0, ST7789_CASET, 0x00, 0x00, DISPLAY_WIDTH >> 8, DISPLAY_WIDTH & 0xff, // CASET: column addresses
-    5, 0, ST7789_RASET, 0x00, 0x00, DISPLAY_HEIGHT >> 8, DISPLAY_HEIGHT & 0xff, // RASET: row addresses
+    5, 0, ST7789_CASET, 0x00, 0x00, (DISPLAY_WIDTH - 1) >> 8, (DISPLAY_WIDTH - 1) & 0xff, // CASET: columns
+    5, 0, ST7789_RASET, 0x00, 0x00, (DISPLAY_HEIGHT - 1) >> 8, (DISPLAY_HEIGHT - 1) & 0xff, // RASET: rows
     6, 1, ST7789_PORCTRL, 0x0c, 0x0c, 0x00, 0x33, 0x33,
     2, 1, ST7789_GCTRL, 0x14,
     2, 1, ST7789_VCOMS, 0x37,
@@ -158,7 +139,7 @@ void st7789_init(uint8_t format, float spiClockMhz) {
     auto clock_div = (float) sys_clock * (62.5f / spiClockMhz) / 125;
 
     uint offset = pio_add_program(pio, &st7789_raw_program);
-    //pio_sm_claim(pio, pio_sm);
+    pio_sm_claim(pio, pio_sm);  // so that pio_claim_unused_sm() users (audio, ...) do not take it
     st7789_lcd_program_init(pio, pio_sm, offset, LCD_PIN_DIN, LCD_PIN_CLK, clock_div);
 
     gpio_init(LCD_PIN_CS);
@@ -190,8 +171,6 @@ void st7789_init(uint8_t format, float spiClockMhz) {
     dma_channel_configure(dma_channel, &config, &pio->txf[pio_sm], frame_buffer,
                           DISPLAY_WIDTH * DISPLAY_HEIGHT, false);
 #endif
-    irq_add_shared_handler(DMA_IRQ_0, st7789_dma_irq_handler, PICO_SHARED_IRQ_HANDLER_DEFAULT_ORDER_PRIORITY);
-    irq_set_enabled(DMA_IRQ_0, true);
 
     st7789_clear();
 }
@@ -226,11 +205,9 @@ void st7789_set_data_size(uint8_t size) {
 }
 
 
-////////// DMA TEST ///////////
 
 #define RAMWR 0x2C
 bool write_mode = false;
-bool pixel_double = false;
 
 static void pio_put_byte(PIO p, uint sm, uint8_t b) {
     while (pio_sm_is_tx_fifo_full(p, sm));
@@ -259,29 +236,12 @@ void st7789_prepare_write() {
     pio_sm_set_enabled(pio, pio_sm, false);
     pio_sm_restart(pio, pio_sm);
 
-    if (pixel_double) {
-        /*
-        // switch program
-        pio_sm_set_wrap(pio, pio_sm, pio_double_offset + st7789_pixel_double_wrap_target,
-                        pio_double_offset + st7789_pixel_double_wrap);
-
-        // 32 bits, no autopull
-        pio->sm[pio_sm].shiftctrl &= ~(PIO_SM0_SHIFTCTRL_PULL_THRESH_BITS | PIO_SM0_SHIFTCTRL_AUTOPULL_BITS);
-
-        pio_sm_exec(pio, pio_sm, pio_encode_jmp(pio_double_offset));
-
-        // reconfigure dma size
-        dma_channel_hw_addr(dma_channel)->al1_ctrl &= ~DMA_CH0_CTRL_TRIG_DATA_SIZE_BITS;
-        dma_channel_hw_addr(dma_channel)->al1_ctrl |= DMA_SIZE_32 << DMA_CH0_CTRL_TRIG_DATA_SIZE_LSB;
-        */
-    } else {
-        // 16 bits, autopull
-        pio->sm[pio_sm].shiftctrl &= ~PIO_SM0_SHIFTCTRL_PULL_THRESH_BITS;
-        pio->sm[pio_sm].shiftctrl |= (16 << PIO_SM0_SHIFTCTRL_PULL_THRESH_LSB) | PIO_SM0_SHIFTCTRL_AUTOPULL_BITS;
-
-        dma_channel_hw_addr(dma_channel)->al1_ctrl &= ~DMA_CH0_CTRL_TRIG_DATA_SIZE_BITS;
-        dma_channel_hw_addr(dma_channel)->al1_ctrl |= DMA_SIZE_16 << DMA_CH0_CTRL_TRIG_DATA_SIZE_LSB;
-    }
+    // pixel size (16 or 12 bits), autopull; 16-bit dma
+    pio->sm[pio_sm].shiftctrl &= ~PIO_SM0_SHIFTCTRL_PULL_THRESH_BITS;
+    pio->sm[pio_sm].shiftctrl |= ((pio_bit_size & 0x1fu) << PIO_SM0_SHIFTCTRL_PULL_THRESH_LSB)
+                                 | PIO_SM0_SHIFTCTRL_AUTOPULL_BITS;
+    dma_channel_hw_addr(dma_channel)->al1_ctrl &= ~DMA_CH0_CTRL_TRIG_DATA_SIZE_BITS;
+    dma_channel_hw_addr(dma_channel)->al1_ctrl |= DMA_SIZE_16 << DMA_CH0_CTRL_TRIG_DATA_SIZE_LSB;
 
     pio_sm_set_enabled(pio, pio_sm, true);
 
@@ -298,22 +258,12 @@ void st7789_push(const uint16_t *data, uint32_t size, bool dont_block) {
     if (!write_mode)
         st7789_prepare_write();
 
-    /*
-    if (pixel_double) {
-        cur_scanline = 0;
-        //upd_frame_buffer = frame_buffer; // TODO
-        dma_channel_set_trans_count(dma_channel, win_w / 4, false);
-    } else {
-        dma_channel_set_trans_count(dma_channel, size, false);
-    }
-    */
-
     dma_channel_set_trans_count(dma_channel, size, false);
     dma_channel_set_read_addr(dma_channel, data, true);
 }
 
 void st7789_clear(uint16_t color) {
-    uint32_t c = (uint32_t) (color << 16) | color;
+    const uint32_t c = (static_cast<uint32_t>(color) << 16) | color;
 
     if (!write_mode)
         st7789_prepare_write();

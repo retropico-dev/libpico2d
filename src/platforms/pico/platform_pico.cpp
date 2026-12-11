@@ -82,7 +82,7 @@ PicoPlatform::PicoPlatform(const Display::Settings &displaySettings) : Platform(
 #endif
 #else
     // TODO
-    vreg_set_voltage(VREG_VOLTAGE_1_15);
+    vreg_set_voltage(VREG_VOLTAGE_1_20);     // 280 MHz
     busy_wait_at_least_cycles((SYS_CLK_VREG_VOLTAGE_AUTO_ADJUST_DELAY_US * static_cast<uint64_t>(XOSC_HZ)) / 1000000);
     set_sys_clock_khz(280000, false);
     sleep_ms(2);
