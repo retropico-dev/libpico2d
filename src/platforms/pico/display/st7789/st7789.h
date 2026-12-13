@@ -83,4 +83,7 @@ void st7789_clear(uint16_t color = 0);
 
 void st7789_flush();
 
+// called repeatedly while st7789_push() waits for the previous transfer (keep it short, a few us)
+extern void (*st7789_idle)();
+
 #endif //P2D_ST7789_H

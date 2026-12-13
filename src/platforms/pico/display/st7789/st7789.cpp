@@ -248,10 +248,15 @@ void st7789_prepare_write() {
     write_mode = true;
 }
 
+void (*st7789_idle)() = nullptr;
+
 void st7789_push(const uint16_t *data, uint32_t size, bool dont_block) {
     if (dma_channel_is_busy(dma_channel) && dont_block) {
         return;
     }
+
+    // the previous transfer is still on the wire: spare time for the idle hook
+    if (st7789_idle) while (dma_channel_is_busy(dma_channel)) st7789_idle();
 
     dma_channel_wait_for_finish_blocking(dma_channel);
 
