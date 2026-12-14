@@ -1,1 +1,170 @@
 # libpico2d
+
+A small C++ 2D / audio / input / storage framework for the **RP2040** and **RP2350**, with a **Linux
+(SDL2)** port of the same API for development. It is the base of [RetroPico](https://github.com/retropico-dev/retropico):
+its UI and the emulator front-ends are written against it, and run unchanged on the device and on a PC.
+
+- [Features](#features)
+- [Quick start](#quick-start)
+- [API overview](#api-overview)
+- [Storage and flash layout](#storage-and-flash-layout)
+- [Hardware and pins](#hardware-and-pins)
+- [Build options](#build-options)
+- [Source layout](#source-layout)
+
+## Features
+
+| | Pico (RP2040 / RP2350) | Linux |
+|---|---|---|
+| Display | ST7789 SPI LCD driven by PIO + DMA; single or double buffering (core 1 pushes the frame); RGB565 / RGB444 / ARGB444 | SDL2 window |
+| Drawing | Adafruit GFX primitives and fonts, surfaces (BMP), widgets (bitmap, rectangle, text), [tweeny](https://github.com/mobius3/tweeny) tweens | same |
+| Audio | I2S (MAX98357A type) through pico-extras' audio pool, volume | SDL2 audio queue |
+| Input | GPIO buttons (active low, pull-ups), volume keys | keyboard: arrows, keypad 1 / 2 (A / B), 4 / 5 (START / SELECT), keypad + / - (volume) |
+| Storage | SD card over SPI (FatFs `sd:`), FatFs on internal flash (`flash:`), read-only resources compiled in (`res:`) | images `sd.img` / `flash.raw` |
+| Clocks | overclock at boot: RP2040 280 MHz (1.20 V), RP2350 399 MHz (1.30 V, 333 MHz with PSRAM) | - |
+| Memory | optional PSRAM heap (RP2040 SPI / RP2350 QSPI): `malloc` is wrapped to use it | - |
+
+## Quick start
+
+```cmake
+cmake_minimum_required(VERSION 3.13)
+if (NOT PLATFORM_LINUX)
+    include(external/libpico2d/src/platforms/pico/cmake/pico_sdk_import.cmake)
+endif ()
+add_subdirectory(external/libpico2d)
+project(hello C CXX ASM)
+
+add_executable(hello main.cpp)
+target_link_libraries(hello pico2d-skeleton)
+target_set_pico2d_stuff(hello)              # linker script, uf2, pico_sdk bits (no-op on Linux)
+target_add_resources(hello romfs/logo.bmp)  # optional: files readable as "res:/romfs/logo.bmp"
+```
+
+```cpp
+#include "platform.h"
+#include "text.h"
+
+using namespace p2d;
+
+int main() {
+    Display::Settings ds{
+        .displaySize = {240, 240},            // the LCD
+        .renderSize = {240, 240},             // the framebuffer
+        .renderBounds = {0, 0, 240, 240},     // where it is drawn (scaled if != renderSize)
+        .bufferingMode = Display::Buffering::Double,
+        .format = Display::Format::RGB565
+    };
+    auto platform = new P2DPlatform(ds);
+
+    auto text = new Text(10, 10, "Hello RetroPico");
+    text->setColor(Display::Color::Red);
+    platform->add(text);
+
+    while (platform->loop()) {               // input, update, draw, flip
+        if (platform->getInput()->getButtons() & Input::Button::START) break;
+    }
+    delete platform;
+}
+```
+
+A complete example (sprites, bitmaps from resources, text) is in [`example/`](example), built with
+`-DBUILD_EXAMPLE=ON`.
+
+## API overview
+
+All classes are in the `p2d` namespace. `P2DPlatform` is the platform class of the current target
+(Pico or Linux).
+
+- **`Platform`**: owns the display, input and audio, and is the root `Widget`. `loop()` reads the
+  input, updates and draws the widget tree, and flips; it returns false to quit.
+  `getDisplay()`, `getInput()`, `getAudio()`.
+- **`Display`**: an Adafruit GFX canvas. `clear()`, `put(x, y, color)`, `put(buffer, count)` (stream
+  pixels into the current window, the fast path used by emulators to "direct draw" lines),
+  `drawSurface()`, `drawText()`, `flip()`.
+  - Buffering `None`: no framebuffer, draw straight to the LCD (emulators).
+  - `Single`: one framebuffer (w * h * bpp bytes).
+  - `Double`: two framebuffers, core 1 sends one to the LCD while core 0 draws the other.
+- **`Input`**: `getButtons()` returns a bitmask of `Input::Button` (`B1`, `B2`, `START`, `SELECT`, the
+  d-pad, `VOL_UP`, `VOL_DOWN`, `QUIT`). The volume keys are handled by the platform.
+- **`Audio`**: `setup(rate, samples, channels)`, `play(data, frames)` (signed 16-bit, blocks while the
+  output queue is full, which paces the caller), `setVolume()` / `getVolume()`.
+- **`Io`** (static): files and directories on `sd:`, `flash:` and `res:` (`Io::File`, read / write /
+  list), copy between devices, and raw flash access (below).
+- **Widgets**: `Widget` (position, size, origin, visibility, children), `Rectangle`, `Bitmap`, `Text`;
+  `Surface` holds pixels (loaded from a BMP file).
+
+**Hooks** for programs that use core 1 themselves (emulators):
+
+- `io_flash_set_core1_pause(pause, resume)` (`storage/flash.h`): flash erase / program stop XIP, so core 1
+  must not run from flash meanwhile. The flash functions call `pause()` before and `resume()` after.
+- `st7789_idle` (`display/st7789/st7789.h`): called repeatedly while the LCD driver waits for the previous
+  DMA transfer, to do useful work (for example audio synthesis) instead of spinning.
+
+## Storage and flash layout
+
+| Device | Backing | Use |
+|---|---|---|
+| `sd:` | SD card, FatFs over SPI | roms, saves, BIOS files |
+| `flash:` | internal flash from 6 MB to the end (10 MB on a 16 MB chip), FatFs | data that must be memory mapped (XIP), e.g. the rom being played; configuration |
+| `res:` | compiled into the program ([CMakeRC](https://github.com/vector-of-bool/cmrc)) | fonts, pictures |
+
+Flash offsets ([`src/io.h`](src/io.h)):
+
+| Offset | Size | |
+|---|---|---|
+| `0x000000` | 5 MB | program(s); free for the application (RetroPico puts its bootloader, UI and cores there) |
+| `0x500000` | 1 MB | raw cache (`FLASH_TARGET_OFFSET_CACHE`); RetroPico keeps its config sector just below |
+| `0x600000` | up to the end | FatFs `flash:` (`FLASH_TARGET_OFFSET_FATFS`) |
+
+A file written to `flash:` with `Io` copy is allocated contiguously (`f_expand`), so it can be read
+straight through XIP at `XIP_BASE + FLASH_TARGET_OFFSET_FATFS + sector * 4096`: this is how a 4 MB rom
+is used on a chip with 264 KB of RAM. Flash writes erase every 4 KB sector they cover, and pause core 1
+and the display while they run.
+
+On Linux the two FatFs devices are disk images in the working directory (`sd.img`, `flash.raw`).
+
+## Hardware and pins
+
+Default pinout (RetroPico board, Waveshare RP2040-Plus 16 MB):
+
+| Function | GPIO |
+|---|---|
+| LCD ST7789 (SPI by PIO) | CLK 5, DIN 4, DC 2, CS 1, RST 3, BL 0 |
+| SD card (SPI) | CLK 22, MOSI 21, MISO 27, CS 26 |
+| Audio I2S | DATA 20, BCLK 18, LRCLK 19 |
+| Buttons | UP 8, DOWN 10, LEFT 9, RIGHT 11, A (B1) 15, B (B2) 14, SELECT 12, START 13, VOL+ 6, VOL- 7 |
+
+Every pin can be changed on the CMake command line with its name, for example
+`-DGPIO_PIN_LCD_CLK=10 -DGPIO_PIN_BTN_A=2` ([`cmake/GpioConfig.cmake`](cmake/GpioConfig.cmake)); `-1`
+disables an optional pin (`GPIO_PIN_BTN_SLEEP`, ...). The names are listed in
+[`CMakeLists.txt`](CMakeLists.txt) (`add_gpio_definition`).
+
+## Build options
+
+| Option | Default | |
+|---|---|---|
+| `PLATFORM_LINUX` | OFF | build for Linux with SDL2 instead of the pico-sdk |
+| `PICO_BOARD` | `waveshare_rp2040_plus_16mb` | pico-sdk board (sets the chip and flash size) |
+| `PICO_DISPLAY_ST7789` | ON | ST7789 LCD driver |
+| `PICO_DISPLAY_ROTATION` | 0 | 0, 90, 180, 270 |
+| `PICO_PSRAM` | OFF | PSRAM heap (`GPIO_PIN_PSRAM_CS`) |
+| `PICO_DEBUG_UART` / `PICO_DEBUG_USB` | OFF | stdio on UART0 or USB |
+| `BUILD_EXAMPLE` | OFF | build `example/` |
+
+The pico-sdk is fetched by CMake when `PICO_SDK_PATH` is not set. Release builds use `-O3 -ffast-math`.
+
+`target_set_pico2d_stuff(target [linker_script])` sets up a Pico executable: linker script (the default
+one, or a custom one, e.g. to link a program at another flash offset as RetroPico does), uf2 output,
+PSRAM `malloc` wrapping.
+
+## Source layout
+
+```
+src/                     portable code: platform, display, input, audio (interfaces), io, widgets, utility
+src/fatfs                FatFs
+src/romfs                res: device (CMakeRC)
+src/platforms/pico       RP2040 / RP2350: ST7789 PIO driver, I2S audio, GPIO input, SD card, flash, PSRAM, clocks
+src/platforms/linux      SDL2 implementation of the same interfaces
+external/                Adafruit-GFX-Library, tweeny
+example/                 sample program
+```
