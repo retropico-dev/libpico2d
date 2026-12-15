@@ -320,13 +320,22 @@ bool p2d::io_sdcard_init(float spiMhz) {
     uint8_t buf[]{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
     spi_write(buf, sizeof(buf));
 
-    // send cmd0
+    // send cmd0 (GO_IDLE_STATE). Not through sd_begin(): a card left mid-transfer by a reset
+    // (no power cycle) can keep MISO low, so waiting for "ready" would never send the command
+    // that resets it. Clock out a few bytes with CS low to let it finish, then send CMD0.
     uint8_t res = 0xFF;
-    for (int retry = 0; retry < 16 && res == 0xFF; retry++)
-        res = sd_command1(0, 0, 0x95); // GO_IDLE_STATE
+    bool miso_low = false;
+    for (int retry = 0; retry < 16 && res != 0x1; retry++) {
+        gpio_put(SD_PIN_CS, false);
+        miso_low = spi_transfer_byte(0xFF) != 0xFF;
+        for (int i = 0; i < 16; i++) spi_transfer_byte(0xFF);
+        sd_write_command(0, 0, 0x95);
+        res = sd_read_response();
+        sd_end();
+    }
 
     if (res != 0x1) {
-        printf("io_sdcard_init: CMD0 failed (res %X)\r\n", res);
+        printf("io_sdcard_init: CMD0 failed (res %X%s)\r\n", res, miso_low ? ", MISO held low" : "");
         return false;
     }
 
