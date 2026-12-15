@@ -18,6 +18,26 @@ if (DEFINED ENV{PICO_EXTRAS_FETCH_FROM_GIT_PATH} AND (NOT PICO_EXTRAS_FETCH_FROM
     message("Using PICO_EXTRAS_FETCH_FROM_GIT_PATH from environment ('${PICO_EXTRAS_FETCH_FROM_GIT_PATH}')")
 endif ()
 
+# not given: look for a local copy (next to the SDK, or in the VS Code extension's ~/.pico-sdk),
+# else download it
+if (NOT PICO_EXTRAS_PATH AND NOT PICO_EXTRAS_FETCH_FROM_GIT)
+    set(_extras_candidates "$ENV{HOME}/.pico-sdk/pico-extras" "$ENV{HOME}/.pico-sdk/extras")
+    if (PICO_SDK_PATH)
+        list(INSERT _extras_candidates 0 "${PICO_SDK_PATH}/../pico-extras" "${PICO_SDK_PATH}/../../pico-extras")
+    endif ()
+    foreach (_c ${_extras_candidates})
+        if (EXISTS "${_c}/external/pico_extras_import.cmake")
+            get_filename_component(PICO_EXTRAS_PATH "${_c}" REALPATH)
+            message("Found pico-extras: ${PICO_EXTRAS_PATH}")
+            break()
+        endif ()
+    endforeach ()
+    if (NOT PICO_EXTRAS_PATH)
+        message("pico-extras not found locally, it will be downloaded")
+        set(PICO_EXTRAS_FETCH_FROM_GIT ON)
+    endif ()
+endif ()
+
 if (NOT PICO_EXTRAS_PATH)
     if (PICO_EXTRAS_FETCH_FROM_GIT)
         include(FetchContent)
@@ -43,15 +63,6 @@ if (NOT PICO_EXTRAS_PATH)
             set(PICO_EXTRAS_PATH ${pico_extras_SOURCE_DIR})
         endif ()
         set(FETCHCONTENT_BASE_DIR ${FETCHCONTENT_BASE_DIR_SAVE})
-    else ()
-        if (PICO_SDK_PATH AND EXISTS "${PICO_SDK_PATH}/../pico-extras")
-            set(PICO_EXTRAS_PATH ${PICO_SDK_PATH}/../pico-extras)
-            message("Defaulting PICO_EXTRAS_PATH as sibling of PICO_SDK_PATH: ${PICO_EXTRAS_PATH}")
-        else()
-            message(FATAL_ERROR
-                    "PICO EXTRAS location was not specified. Please set PICO_EXTRAS_PATH or set PICO_EXTRAS_FETCH_FROM_GIT to on to fetch from git."
-                    )
-        endif()
     endif ()
 endif ()
 
