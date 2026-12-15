@@ -230,12 +230,11 @@ if (PICO_BOARD)
         endif ()
 
         if (PICO_BOARD)
+            set(PICO_FLASH_SIZE_BYTES_STRING " ${PICO_FLASH_SIZE_BYTES}")
             if (ARGN)
                 set(SRC_LD "${custom_ld_script}")
                 configure_file("${SRC_LD}" "${CMAKE_CURRENT_BINARY_DIR}/memmap.ld" COPYONLY)
             else ()
-                # set flash size
-                set(PICO_FLASH_SIZE_BYTES_STRING " ${PICO_FLASH_SIZE_BYTES}")
                 set(PICO_PSRAM_SIZE_BYTES_STRING " (8 * 1024 * 1024) ")
                 if (PICO_PLATFORM STREQUAL "rp2040")
                     set(SRC_LD "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/platforms/pico/misc/memmap_rp2040.ld")
