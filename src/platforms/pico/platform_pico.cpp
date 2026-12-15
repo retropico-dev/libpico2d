@@ -31,6 +31,13 @@ static void __no_inline_not_in_flash_func(flash_set_timing_for)(uint32_t sys_khz
 }
 #endif
 
+// newer pico-sdk (2.3+) links with -nostartfiles, so crtbegin.o (which defines __dso_handle, needed
+// by libstdc++'s static destructors) is gone and its own linker scripts define it instead; programs
+// with custom linker scripts (retropico) don't. Weak: a definition from the SDK wins.
+extern "C" {
+__attribute__((weak)) void *__dso_handle = &__dso_handle;
+}
+
 using namespace p2d;
 
 // ??!!
