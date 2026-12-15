@@ -26,6 +26,19 @@ if (NOT PLATFORM_LINUX)
         set(PICO_PSRAM ON CACHE BOOL "" FORCE)
     endif ()
 
+    # use the picotool installed by the VS Code extension (~/.pico-sdk/picotool/<version>/picotool)
+    # instead of building one, unless picotool_DIR is set; the newest version is used
+    if (NOT picotool_DIR AND NOT DEFINED ENV{picotool_DIR})
+        file(GLOB _picotool_cfgs "$ENV{HOME}/.pico-sdk/picotool/*/picotool/picotoolConfig.cmake")
+        if (_picotool_cfgs)
+            list(SORT _picotool_cfgs COMPARE NATURAL ORDER DESCENDING)
+            list(GET _picotool_cfgs 0 _picotool_cfg)
+            get_filename_component(_picotool_dir "${_picotool_cfg}" DIRECTORY)
+            set(picotool_DIR "${_picotool_dir}" CACHE PATH "picotool cmake package")
+            message(STATUS "Using picotool: ${picotool_DIR}")
+        endif ()
+    endif ()
+
     # initialize the SDK based on PICO_SDK_PATH
     # note: this must happen before project()
     include(${CMAKE_CURRENT_SOURCE_DIR}/src/platforms/pico/cmake/pico_sdk_import.cmake)
