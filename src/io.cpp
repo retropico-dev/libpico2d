@@ -203,19 +203,41 @@ bool Io::copy(const File &src, const File &dst, const CopyProgressCallback &call
 
     const auto srcSize = src.getLength();
     const auto read_buffer = static_cast<char *>(malloc(FLASH_SECTOR_SIZE));
+    if (!read_buffer) {
+        printf("Io::copy: out of memory\r\n");
+        return false;
+    }
+
+    bool ok = true;
     while ((read = src.read(offset, FLASH_SECTOR_SIZE, read_buffer)) > 0) {
-        offset += dst.write(offset, read, read_buffer);
+        const int32_t written = dst.write(offset, read, read_buffer);
+        if (written != read) {
+            // write error or device full: stop (adding -1 to the offset used to loop/corrupt)
+            printf("Io::copy: write failed at offset %li (%li/%li bytes)\r\n",
+                   (long) offset, (long) written, (long) read);
+            ok = false;
+            break;
+        }
+        offset += written;
         if (callback && offset > 0) {
             const auto progress = static_cast<uint8_t>(
                 static_cast<float>(offset) / static_cast<float>(srcSize) * 100.0f);
             callback(progress);
         }
     }
+    if (read < 0) {
+        printf("Io::copy: read failed at offset %li\r\n", (long) offset);
+        ok = false;
+    }
 
     free(read_buffer);
+    if (ok && static_cast<uint32_t>(offset) != srcSize) {
+        printf("Io::copy: copied %li of %lu bytes\r\n", (long) offset, (unsigned long) srcSize);
+        ok = false;
+    }
 
-    printf("Io::copy: copied %d bytes\r\n", offset);
-    return true;
+    if (ok) printf("Io::copy: copied %li bytes\r\n", (long) offset);
+    return ok;
 }
 
 bool Io::copy(const std::string &src, const std::string &dst, const CopyProgressCallback &callback) {
@@ -352,11 +374,27 @@ bool Io::File::open(const std::string &path, int mode) {
 
 #ifndef LINUX
     // allow accessing raw flash file at correct offset when opened in read mode
-    if (!(mode & OpenMode::Write) && Utility::startWith(path, "flash:")) {
+    // flash files are read through XIP (cores run roms in place): only possible when the
+    // file data is contiguous, which Io::copy guarantees (f_expand) but nothing else does
+    if (p_fh && !(mode & OpenMode::Write) && Utility::startWith(path, "flash:")) {
         FIL *fp = (FIL *) p_fh;
-        uint32_t sector = clst2sect(fp->obj.fs, fp->obj.sclust);
-        buf = (const uint8_t *) (XIP_BASE + FLASH_TARGET_OFFSET_FATFS + (sector * FLASH_SECTOR_SIZE));
-        buf_len = fp->obj.objsize;
+        const FSIZE_t size = fp->obj.objsize;
+        bool contiguous = size > 0;
+        const FSIZE_t clusterBytes = (FSIZE_t) fp->obj.fs->csize * FLASH_SECTOR_SIZE;
+        if (contiguous && size > clusterBytes) {
+            // f_lseek follows the cluster chain: the last cluster must be first + n - 1 (seeking to
+            // the end: at a cluster boundary FatFs stays on the previous cluster, i.e. the last one)
+            contiguous = f_lseek(fp, size) == FR_OK
+                         && fp->clust == fp->obj.sclust + (DWORD) ((size - 1) / clusterBytes);
+            f_lseek(fp, 0);
+        }
+        if (contiguous) {
+            uint32_t sector = clst2sect(fp->obj.fs, fp->obj.sclust);
+            buf = (const uint8_t *) (XIP_BASE + FLASH_TARGET_OFFSET_FATFS + (sector * FLASH_SECTOR_SIZE));
+            buf_len = size;
+        } else if (size > 0) {
+            printf("Io::File::open: %s is fragmented, not memory mapped\r\n", path.c_str());
+        }
     }
 #endif
 
@@ -365,6 +403,7 @@ bool Io::File::open(const std::string &path, int mode) {
 
 int32_t Io::File::read(uint32_t offset, uint32_t length, char *buffer) const {
     if (buf) {
+        if (offset >= buf_len) return 0;
         auto len = std::min(length, buf_len - offset);
         memcpy(buffer, buf + offset, len);
         return (int32_t) len;
