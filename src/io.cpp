@@ -292,7 +292,7 @@ Io::ListBuffer in_ram(Io::getBufferedList)(const std::string &path, uint32_t fla
     ListBuffer listBuffer;
 
 
-    FatFs::list_files(path, [&count, &currentFile, &offset, &maxFilesPerWrite, &buffer](File::Info &file) {
+    FatFs::list_files(path, [&count, &currentFile, &offset, &maxFilesPerWrite](File::Info &file) {
         if (!(file.flags & File::Flags::Directory)) {
             strncpy(buffer[currentFile], file.name.c_str(), IO_MAX_PATH - 1);
             count++;
