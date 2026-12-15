@@ -108,13 +108,13 @@ All classes are in the `p2d` namespace. `P2DPlatform` is the platform class of t
 | `flash:` | internal flash from 6 MB to the end (10 MB on a 16 MB chip), FatFs | data that must be memory mapped (XIP), e.g. the rom being played; configuration |
 | `res:` | compiled into the program ([CMakeRC](https://github.com/vector-of-bool/cmrc)) | fonts, pictures |
 
-Flash offsets ([`src/io.h`](src/io.h)):
+Flash offsets, set with CMake options (defaults in [`src/io.h`](src/io.h)):
 
-| Offset | Size | |
+| Offset | Option | |
 |---|---|---|
-| `0x000000` | 5 MB | program(s); free for the application (RetroPico puts its bootloader, UI and cores there) |
-| `0x500000` | 1 MB | raw cache (`FLASH_TARGET_OFFSET_CACHE`); RetroPico keeps its config sector just below |
-| `0x600000` | up to the end | FatFs `flash:` (`FLASH_TARGET_OFFSET_FATFS`) |
+| `0x000000` | | program(s), free for the application (RetroPico puts its bootloader, UI and cores there) |
+| `0x500000` | `PICO2D_FLASH_OFFSET_CACHE` | raw area up to the FatFs, free for the application (`FLASH_TARGET_OFFSET_CACHE`); may be empty |
+| `0x600000` | `PICO2D_FLASH_OFFSET_FATFS` | FatFs `flash:` up to the end of the flash (`FLASH_TARGET_OFFSET_FATFS`) |
 
 A file written to `flash:` with `Io` copy is allocated contiguously (`f_expand`), so it can be read
 straight through XIP at `XIP_BASE + FLASH_TARGET_OFFSET_FATFS + sector * 4096`: this is how a 4 MB rom
@@ -149,6 +149,8 @@ disables an optional pin (`GPIO_PIN_BTN_SLEEP`, ...). The names are listed in
 | `PICO_DISPLAY_ROTATION` | 0 | 0, 90, 180, 270 |
 | `PICO_PSRAM` | OFF | PSRAM heap (`GPIO_PIN_PSRAM_CS`) |
 | `PICO_DEBUG_UART` / `PICO_DEBUG_USB` | OFF | stdio on UART0 or USB |
+| `PICO2D_FLASH_OFFSET_CACHE` | `0x500000` | raw flash area (see above) |
+| `PICO2D_FLASH_OFFSET_FATFS` | `0x600000` | start of `flash:` |
 | `BUILD_EXAMPLE` | OFF | build `example/` |
 
 The pico-sdk is fetched by CMake when `PICO_SDK_PATH` is not set. Release builds use `-O3 -ffast-math`.

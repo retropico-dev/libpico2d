@@ -9,6 +9,10 @@ option(PICO_DEBUG_USB "Pico usb debug" OFF)
 option(PICO_PSRAM "Pico psram support (rp2040 spi / rp2350 qspi)" OFF)
 option(PICO_DISPLAY_ST7789 "Pico ST7789 display support (pio)" ON)
 set(PICO_DISPLAY_ROTATION "0" CACHE STRING "Pico display rotation (0, 90, 180, 270)")
+# internal flash layout: the program(s), a raw area at PICO2D_FLASH_OFFSET_CACHE (free for the
+# application, may be empty), then the "flash:" FatFs from PICO2D_FLASH_OFFSET_FATFS to the end
+set(PICO2D_FLASH_OFFSET_CACHE "0x500000" CACHE STRING "Flash offset of the raw cache area (default 5 MB)")
+set(PICO2D_FLASH_OFFSET_FATFS "0x600000" CACHE STRING "Flash offset of the flash: FatFs, up to the end of the flash (default 6 MB)")
 
 # libpico2d default board is adafruit feather rp2040
 if (NOT PLATFORM_LINUX)
@@ -70,7 +74,8 @@ set(PLATFORM_INCLUDES
         ${CMAKE_CURRENT_SOURCE_DIR}/external/Adafruit-GFX-Library
 )
 
-list(APPEND PLATFORM_FLAGS -DPICO_DISPLAY_ROTATION=${PICO_DISPLAY_ROTATION} -DARDUINO=123)
+list(APPEND PLATFORM_FLAGS -DPICO_DISPLAY_ROTATION=${PICO_DISPLAY_ROTATION} -DARDUINO=123
+        -DFLASH_TARGET_OFFSET_CACHE=${PICO2D_FLASH_OFFSET_CACHE} -DFLASH_TARGET_OFFSET_FATFS=${PICO2D_FLASH_OFFSET_FATFS})
 
 # tweeny
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/external/tweeny tweeny)
