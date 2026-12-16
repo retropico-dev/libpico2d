@@ -62,10 +62,9 @@
 #endif
 #endif
 
-// UART (PICOPROBE)
-#if defined(PICO_DEBUG_UART)
-#define UART_TX         16
-#define UART_RX         17
-#endif
+// battery voltage (ADC pin, through a 1/3 divider), -1 = none
+#define BAT_PIN_SENSE   (GPIO_PIN_VBAT)
+
+// debug UART (picoprobe): PICO_DEFAULT_UART_TX_PIN / RX_PIN, set by cmake/GpioConfig.cmake
 
 #endif //P2D_PINOUT_H

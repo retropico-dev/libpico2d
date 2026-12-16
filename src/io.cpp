@@ -396,6 +396,22 @@ bool Io::File::open(const std::string &path, int mode) {
             printf("Io::File::open: %s is fragmented, not memory mapped\r\n", path.c_str());
         }
     }
+#else
+    // no memory mapped flash on Linux: flash files opened for reading are read in memory, so getPtr()
+    // works as on the Pico (the cores run the rom the ui copied to flash:/rom/ in place)
+    if (p_fh && !(mode & OpenMode::Write) && Utility::startWith(path, "flash:")) {
+        FIL *fp = (FIL *) p_fh;
+        const FSIZE_t size = f_size(fp);
+        UINT n = 0;
+        m_data.resize(size);
+        if (size > 0 && f_read(fp, m_data.data(), (UINT) size, &n) == FR_OK && n == size) {
+            buf = m_data.data();
+            buf_len = (uint32_t) size;
+        } else {
+            std::vector<uint8_t>().swap(m_data);
+        }
+        f_lseek(fp, 0);
+    }
 #endif
 
     return p_fh != nullptr;
@@ -418,6 +434,9 @@ int32_t Io::File::write(uint32_t offset, uint32_t length, const char *buffer) co
 
 void Io::File::close() {
     buf = nullptr;
+#ifdef LINUX
+    std::vector<uint8_t>().swap(m_data);
+#endif
 
     if (!p_fh) return;
 

@@ -99,8 +99,10 @@ void in_ram(PicoAudio::play)(const void *data, int samples) {
         if (m_volume == 100) {
             memcpy(dst, src, values * sizeof(int16_t));
         } else {
+            // gain in 1/4096 (a multiply and a shift per sample, no division)
+            const int32_t gain = (m_volume << 12) / 100;
             for (uint32_t i = 0; i < values; i++) {
-                dst[i] = static_cast<int16_t>((src[i] * m_volume) / 100);
+                dst[i] = static_cast<int16_t>((src[i] * gain) >> 12);
             }
         }
         buffer->sample_count = count;

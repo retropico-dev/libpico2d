@@ -122,7 +122,11 @@ namespace p2d {
                 if (this != &other) {
                     close();
                     std::swap(m_path, other.m_path);
+                    std::swap(m_name, other.m_name);
                     std::swap(p_fh, other.p_fh);
+#ifdef LINUX
+                    std::swap(m_data, other.m_data);
+#endif
                     std::swap(buf, other.buf);
                     std::swap(buf_len, other.buf_len);
                 }
@@ -159,6 +163,9 @@ namespace p2d {
             void *p_fh = nullptr;
             const uint8_t *buf = nullptr;
             uint32_t buf_len{};
+#ifdef LINUX
+            std::vector<uint8_t> m_data;    // flash files: read in memory (no memory mapped flash)
+#endif
         };
 
         static void init();

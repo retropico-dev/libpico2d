@@ -58,6 +58,7 @@ int32_t p2d::io_flash_read(uint32_t sector, uint32_t offset, void *buffer, uint3
 int32_t p2d::io_flash_write(uint32_t sector, uint32_t offset, const uint8_t *buffer, uint32_t size_bytes) {
     fseek(fh, FLASH_TARGET_OFFSET_FATFS + sector * BLOCK_SIZE, SEEK_SET);
     size_t written = fwrite(buffer, BLOCK_SIZE, size_bytes / BLOCK_SIZE, fh) * BLOCK_SIZE;
+    fflush(fh);     // as on the device, written data is on the card / in flash (a kill loses nothing)
 
     return (int32_t) written;
 }
@@ -72,6 +73,7 @@ int32_t p2d::io_flash_read_sector(uint32_t offset, void *buffer) {
 void p2d::io_flash_write_sector(uint32_t offset, const uint8_t *buffer) {
     fseek(fh, offset, SEEK_SET);
     fwrite(buffer, BLOCK_SIZE, 1, fh);
+    fflush(fh);     // as on the device, written data is on the card / in flash (a kill loses nothing)
     fflush(fh);
 }
 

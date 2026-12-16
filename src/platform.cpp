@@ -35,7 +35,7 @@ void Platform::onUpdate(Time delta) {
     if (p_battery) p_battery->loop();
 
     // runtime
-    if (m_elapsed_clock.getElapsedTime().asSeconds() == 60) {
+    if (m_elapsed_clock.getElapsedTime().asSeconds() >= 60) {
         m_runtime_minutes++;
         m_elapsed_clock.restart();
     }

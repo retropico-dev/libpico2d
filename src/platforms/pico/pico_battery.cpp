@@ -9,11 +9,9 @@
 
 using namespace p2d;
 
-#ifndef PICO_VSYS_PIN
-#define PICO_VSYS_PIN 29
-#endif
-
-#define PICO_FIRST_ADC_PIN 26
+// the board's pinout (GPIO_PIN_VBAT), not the SDK board's PICO_VSYS_PIN: a custom board often borrows
+// the board file of another one (e.g. pimoroni_pico_plus2_rp2350: GPIO43)
+#include "pinout.h"
 #define CONV_FACTOR (3.3f * 3.0f / (1 << 12))
 
 static bool is_usb_powered() {
@@ -26,10 +24,15 @@ static bool is_usb_powered() {
 }
 
 PicoBattery::PicoBattery(float vMin, float vMax) : Battery(vMin, vMax) {
-    // init internal pin 29 (vsys adc)
+    // ADC pins: GPIO26-29 (RP2040, RP2350A), GPIO40-47 (RP2350B)
+    if (BAT_PIN_SENSE < (int) ADC_BASE_PIN || BAT_PIN_SENSE >= (int) (ADC_BASE_PIN + NUM_ADC_CHANNELS - 1)) {
+        printf("PicoBattery: gpio %i is not an adc pin on this chip, no battery level\r\n", BAT_PIN_SENSE);
+        return;
+    }
     adc_init();
-    adc_gpio_init(PICO_VSYS_PIN);
-    adc_select_input(PICO_VSYS_PIN - PICO_FIRST_ADC_PIN);
+    adc_gpio_init(BAT_PIN_SENSE);
+    adc_select_input(BAT_PIN_SENSE - ADC_BASE_PIN);
+    m_adc = true;
     // init internal pin 24 (powered via usb)
     //gpio_init(24);
     //gpio_set_dir(24, GPIO_IN);
@@ -37,5 +40,5 @@ PicoBattery::PicoBattery(float vMin, float vMax) : Battery(vMin, vMax) {
 
 float PicoBattery::getVoltageRaw() const {
     //printf("getVoltageRaw: usb == %i\r\n", is_usb_powered());
-    return (float) adc_read() * CONV_FACTOR;
+    return m_adc ? (float) adc_read() * CONV_FACTOR : 0;
 }

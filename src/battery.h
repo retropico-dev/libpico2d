@@ -21,13 +21,15 @@ namespace p2d {
 
         };
 
+        // a sample every 500 ms, the level is their average over 5 s
         void loop() {
-            if (m_clock.getElapsedTime().asMilliseconds() >= 500) {
+            if (m_sample_clock.getElapsedTime().asMilliseconds() >= 500) {
+                m_sample_clock.restart();
                 m_voltage_average += getVoltageRaw();
                 m_get_voltage_count++;
             }
 
-            if (m_clock.getElapsedTime().asMilliseconds() >= 5000) {
+            if (m_clock.getElapsedTime().asMilliseconds() >= 5000 && m_get_voltage_count) {
                 m_voltage = m_voltage_average / (float) m_get_voltage_count;
                 double v_now = std::fmin(m_voltage - m_v_min, m_v_range);
                 m_percent = (uint8_t) std::fmax((v_now * 100 / m_v_range), 0);
@@ -50,6 +52,7 @@ namespace p2d {
         uint32_t m_get_voltage_count = 0;
         uint32_t m_percent = 0;
         Clock m_clock{};
+        Clock m_sample_clock{};
 
         [[nodiscard]] virtual float getVoltageRaw() const { return 0; }
     };
