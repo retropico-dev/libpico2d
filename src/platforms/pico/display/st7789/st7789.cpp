@@ -144,15 +144,21 @@ void st7789_init(uint8_t format, float spiClockMhz) {
 
     gpio_init(LCD_PIN_CS);
     gpio_init(LCD_PIN_DC);
+#if LCD_PIN_RESET > -1
     gpio_init(LCD_PIN_RESET);
+#endif
     gpio_init(LCD_PIN_BL);
     gpio_set_dir(LCD_PIN_CS, GPIO_OUT);
     gpio_set_dir(LCD_PIN_DC, GPIO_OUT);
+#if LCD_PIN_RESET > -1
     gpio_set_dir(LCD_PIN_RESET, GPIO_OUT);
+#endif
     gpio_set_dir(LCD_PIN_BL, GPIO_OUT);
 
     gpio_put(LCD_PIN_CS, true);
+#if LCD_PIN_RESET > -1
     gpio_put(LCD_PIN_RESET, true);
+#endif
 
     pio_bit_size = format == ST7789_COLOR_MODE_12BIT ? 12 : 16;
     st7789_init_seq[9] = format;

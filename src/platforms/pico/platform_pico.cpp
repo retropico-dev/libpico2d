@@ -10,13 +10,19 @@
 #include <hardware/watchdog.h>
 #include "platform.h"
 #include "platform_pico.h"
+#include "pinout.h"
 
 #if defined(PICO_RP2350)
 #include <hardware/structs/qmi.h>
 #include <hardware/sync.h>
 
 // Flash (QMI window 0) clock = sys clock / divider: raise the divider *before* raising the sys
-// clock so the flash stays within ~133 MHz (the boot divider would give 200 MHz at 399 MHz).
+// clock so the flash stays within ~133 MHz (the boot divider would give 192 MHz at 384 MHz).
+//
+// RP2350 sys clock: 384 MHz = 12 MHz crystal * 128 (VCO 1536 MHz) / 4 / 1, exact; the flash runs at
+// 384 / 3 = 128 MHz. (399 MHz was exact too, but with its VCO at 1596 of 1600 MHz and the flash at
+// 133 MHz, both at their limit.)
+#define P2D_RP2350_SYS_KHZ 384000
 static void __no_inline_not_in_flash_func(flash_set_timing_for)(uint32_t sys_khz) {
     uint32_t div = (sys_khz + 133000 - 1) / 133000;
     if (div < 2) div = 2;
@@ -48,6 +54,12 @@ extern "C" uint8_t __psram_start__;
 #endif
 
 PicoPlatform::PicoPlatform(const Display::Settings &displaySettings) : Platform(displaySettings) {
+#if PWR_PIN_HOLD > -1
+    // keep the board powered (power latch)
+    gpio_init(PWR_PIN_HOLD);
+    gpio_set_dir(PWR_PIN_HOLD, GPIO_OUT);
+    gpio_put(PWR_PIN_HOLD, true);
+#endif
     // first thing to do (reboot bootloader on key down)
     p_input = new PicoInput();
     p_input->onUpdate();
@@ -83,8 +95,8 @@ PicoPlatform::PicoPlatform(const Display::Settings &displaySettings) : Platform(
     vreg_set_voltage(VREG_VOLTAGE_1_30);
     busy_wait_at_least_cycles((SYS_CLK_VREG_VOLTAGE_AUTO_ADJUST_DELAY_US * static_cast<uint64_t>(XOSC_HZ)) / 1000000);
     // set actual clock
-    flash_set_timing_for(399000);
-    set_sys_clock_khz(399000, true);
+    flash_set_timing_for(P2D_RP2350_SYS_KHZ);
+    set_sys_clock_khz(P2D_RP2350_SYS_KHZ, true);
     sleep_ms(10);
 #endif
 #else

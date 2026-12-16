@@ -125,19 +125,24 @@ On Linux the two FatFs devices are disk images in the working directory (`sd.img
 
 ## Hardware and pins
 
-Default pinout (RetroPico board, Waveshare RP2040-Plus 16 MB):
+Two default pinouts, picked by `PICO2D_PINOUT` (by default from the chip): `rp2040` (RetroPico board,
+Waveshare RP2040-Plus 16 MB) and `rp2350` (RetroPico RP2350 board).
 
-| Function | GPIO |
-|---|---|
-| LCD ST7789 (SPI by PIO) | CLK 5, DIN 4, DC 2, CS 1, RST 3, BL 0 |
-| SD card (SPI) | CLK 22, MOSI 21, MISO 27, CS 26 |
-| Audio I2S | DATA 20, BCLK 18, LRCLK 19 |
-| Buttons | UP 8, DOWN 10, LEFT 9, RIGHT 11, A (B1) 15, B (B2) 14, SELECT 12, START 13, VOL+ 6, VOL- 7 |
+| Function | `rp2040` | `rp2350` |
+|---|---|---|
+| LCD ST7789 (SPI by PIO) | CLK 5, DIN 4, DC 2, CS 1, RST 3, BL 0 | CLK 10, DIN 11, DC 8, CS 9, RST - (software reset), BL 13 |
+| SD card (SPI by PIO) | CLK 22, MOSI 21, MISO 27, CS 26 | CLK 18, MOSI 19, MISO 20, CS 23 |
+| Audio I2S | DATA 20, BCLK 18, LRCLK 19 | DATA 24, BCLK 25, LRCLK 26 |
+| Buttons | UP 8, DOWN 10, LEFT 9, RIGHT 11, A (B1) 15, B (B2) 14, SELECT 12, START 13, VOL+ 6, VOL- 7 | UP 1, DOWN 2, LEFT 3, RIGHT 4, A (B1) 5, B (B2) 6, SELECT 16, START 15, VOL+ 21, VOL- 22 |
+| Power latch (`PWR_HOLD`, driven high at boot) | - | 28 |
+| Debug UART TX / RX | 16 / 17 | 0 / - |
 
 Every pin can be changed on the CMake command line with its name, for example
-`-DGPIO_PIN_LCD_CLK=10 -DGPIO_PIN_BTN_A=2` ([`cmake/GpioConfig.cmake`](cmake/GpioConfig.cmake)); `-1`
-disables an optional pin (`GPIO_PIN_BTN_SLEEP`, ...). The names are listed in
-[`CMakeLists.txt`](CMakeLists.txt) (`add_gpio_definition`).
+`-DGPIO_PIN_LCD_CLK=10 -DGPIO_PIN_BTN_A=2`; `-1` disables an optional pin (`GPIO_PIN_LCD_RST`,
+`GPIO_PIN_BTN_SLEEP`, `GPIO_PIN_PWR_HOLD`, ...). The tables are in
+[`cmake/GpioConfig.cmake`](cmake/GpioConfig.cmake) (`add_pico2d_gpio_definitions`, also usable by an
+application's own targets, like retropico's bootloader). Changing `PICO2D_PINOUT` in an existing build
+directory resets the pins to the new table.
 
 ## Build options
 

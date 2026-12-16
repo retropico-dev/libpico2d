@@ -53,6 +53,9 @@
 #define BTN_PIN_A       (GPIO_PIN_BTN_A)
 #define BTN_PIN_B       (GPIO_PIN_BTN_B)
 
+// power latch: driven high at boot to keep the board powered (-1 = none)
+#define PWR_PIN_HOLD    (GPIO_PIN_PWR_HOLD)
+
 #if !defined(PICO_DEBUG_UART)
 #if GPIO_PIN_BTN_SLEEP > -1
 #define BTN_PIN_SLEEP   (GPIO_PIN_BTN_SLEEP)    // sleep (dormant) mode

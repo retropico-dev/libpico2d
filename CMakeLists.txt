@@ -128,8 +128,6 @@ if (PICO_BOARD)
             PICO_PRINTF_SUPPORT_PTRDIFF_T=0
             PICO_AUDIO_I2S_PIO=1
             PICO_AUDIO_I2S_DMA_IRQ=1
-            PICO_DEFAULT_UART_TX_PIN=16
-            PICO_DEFAULT_UART_RX_PIN=17
     )
     list(APPEND PLATFORM_LIBS
             -Wl,--print-memory-usage
@@ -143,34 +141,8 @@ if (PICO_BOARD)
             #hardware_interp
     )
 
-    # LCD GPIO
-    add_gpio_definition(PLATFORM_FLAGS "GPIO_PIN_LCD_CLK" "5")
-    add_gpio_definition(PLATFORM_FLAGS "GPIO_PIN_LCD_DIN" "4")
-    add_gpio_definition(PLATFORM_FLAGS "GPIO_PIN_LCD_DC" "2")
-    add_gpio_definition(PLATFORM_FLAGS "GPIO_PIN_LCD_CS" "1")
-    add_gpio_definition(PLATFORM_FLAGS "GPIO_PIN_LCD_RST" "3")
-    add_gpio_definition(PLATFORM_FLAGS "GPIO_PIN_LCD_BL" "0")
-    # SD GPIO
-    add_gpio_definition(PLATFORM_FLAGS "GPIO_PIN_SD_CS" "26")
-    add_gpio_definition(PLATFORM_FLAGS "GPIO_PIN_SD_CLK" "22")
-    add_gpio_definition(PLATFORM_FLAGS "GPIO_PIN_SD_MOSI" "21")
-    add_gpio_definition(PLATFORM_FLAGS "GPIO_PIN_SD_MISO" "27")
-    # AUDIO GPIO
-    add_gpio_definition(PLATFORM_FLAGS "GPIO_PIN_AUDIO_DATA" "20")
-    add_gpio_definition(PLATFORM_FLAGS "GPIO_PIN_AUDIO_CLOCK" "18")
-    add_gpio_definition(PLATFORM_FLAGS "GPIO_PIN_AUDIO_LRC" "19")
-    # INPUTS GPIO
-    add_gpio_definition(PLATFORM_FLAGS "GPIO_PIN_BTN_VOL_UP" "6")
-    add_gpio_definition(PLATFORM_FLAGS "GPIO_PIN_BTN_VOL_DOWN" "7")
-    add_gpio_definition(PLATFORM_FLAGS "GPIO_PIN_BTN_UP" "8")
-    add_gpio_definition(PLATFORM_FLAGS "GPIO_PIN_BTN_LEFT" "9")
-    add_gpio_definition(PLATFORM_FLAGS "GPIO_PIN_BTN_DOWN" "10")
-    add_gpio_definition(PLATFORM_FLAGS "GPIO_PIN_BTN_RIGHT" "11")
-    add_gpio_definition(PLATFORM_FLAGS "GPIO_PIN_BTN_SELECT" "12")
-    add_gpio_definition(PLATFORM_FLAGS "GPIO_PIN_BTN_START" "13")
-    add_gpio_definition(PLATFORM_FLAGS "GPIO_PIN_BTN_A" "15")
-    add_gpio_definition(PLATFORM_FLAGS "GPIO_PIN_BTN_B" "14")
-    add_gpio_definition(PLATFORM_FLAGS "GPIO_PIN_BTN_SLEEP" "-1")
+    # gpio pinout (cmake/GpioConfig.cmake)
+    add_pico2d_gpio_definitions(PLATFORM_FLAGS)
 
     message(STATUS "platform: ${PICO_PLATFORM}")
     if (PICO_PLATFORM STREQUAL "rp2040")
