@@ -174,7 +174,8 @@ if (PICO_BOARD)
                     ${CMAKE_CURRENT_SOURCE_DIR}/src/platforms/pico/psram
                     ${CMAKE_CURRENT_SOURCE_DIR}/external/tlsf/include
             )
-            add_gpio_definition(PLATFORM_FLAGS "GPIO_PIN_PSRAM_CS" "47")
+            set(PICO_PSRAM_CS 47 CACHE STRING "RP2350 PSRAM chip select GPIO (QMI CS1: 0, 8, 19 or 47)")
+            add_gpio_definition(PLATFORM_FLAGS "GPIO_PIN_PSRAM_CS" "${PICO_PSRAM_CS}")
         endif ()
     endif ()
 
