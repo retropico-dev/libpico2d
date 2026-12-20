@@ -178,7 +178,7 @@ bool Io::format(const Io::Device &device) {
     return true;
 }
 
-bool Io::copy(const File &src, const File &dst, const CopyProgressCallback &callback) {
+bool Io::copy(const File &src, const File &dst, const CopyProgressCallback &callback, const uint32_t length) {
     int32_t read;
     int32_t offset = 0;
 
@@ -195,13 +195,13 @@ bool Io::copy(const File &src, const File &dst, const CopyProgressCallback &call
     // use a contiguous region for flash for later raw access
     if (Utility::startWith(dst.getPath(), "flash:")) {
         if (const auto r =
-                f_expand(static_cast<FIL *>(dst.getHandler()), src.getLength(), 0); r != FR_OK) {
+                f_expand(static_cast<FIL *>(dst.getHandler()), length && length < src.getLength() ? length : src.getLength(), 0); r != FR_OK) {
             printf("Io::copy: ERROR: could not put file in contiguous data area in flash (FRESULT: %i)\r\n", r);
             return false;
         }
     }
 
-    const auto srcSize = src.getLength();
+    const uint32_t srcSize = length && length < src.getLength() ? length : src.getLength();
     const auto read_buffer = static_cast<char *>(malloc(FLASH_SECTOR_SIZE));
     if (!read_buffer) {
         printf("Io::copy: out of memory\r\n");
@@ -209,7 +209,9 @@ bool Io::copy(const File &src, const File &dst, const CopyProgressCallback &call
     }
 
     bool ok = true;
-    while ((read = src.read(offset, FLASH_SECTOR_SIZE, read_buffer)) > 0) {
+    while ((uint32_t) offset < srcSize &&
+           (read = src.read(offset, srcSize - offset < FLASH_SECTOR_SIZE ? srcSize - offset : FLASH_SECTOR_SIZE,
+                            read_buffer)) > 0) {
         const int32_t written = dst.write(offset, read, read_buffer);
         if (written != read) {
             // write error or device full: stop (adding -1 to the offset used to loop/corrupt)
@@ -240,7 +242,8 @@ bool Io::copy(const File &src, const File &dst, const CopyProgressCallback &call
     return ok;
 }
 
-bool Io::copy(const std::string &src, const std::string &dst, const CopyProgressCallback &callback) {
+bool Io::copy(const std::string &src, const std::string &dst, const CopyProgressCallback &callback,
+              const uint32_t length) {
     const auto srcFile = File{src, File::OpenMode::Read};
     if (!srcFile.isOpen()) {
         printf("Io::copy: could not open file for reading: %s\r\n", srcFile.getPath().c_str());
@@ -253,7 +256,7 @@ bool Io::copy(const std::string &src, const std::string &dst, const CopyProgress
         return false;
     }
 
-    return copy(srcFile, dstFile, callback);
+    return copy(srcFile, dstFile, callback, length);
 }
 
 std::vector<Io::File::Info>

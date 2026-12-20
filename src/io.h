@@ -184,11 +184,12 @@ namespace p2d {
 
         static bool directoryExists(const std::string &path);
 
+        // length: copy only the first length bytes of src (0: all of it)
         static bool copy(const File &src, const File &dst,
-                         const CopyProgressCallback &callback = nullptr);
+                         const CopyProgressCallback &callback = nullptr, uint32_t length = 0);
 
         static bool copy(const std::string &src, const std::string &dst,
-                         const CopyProgressCallback &callback = nullptr);
+                         const CopyProgressCallback &callback = nullptr, uint32_t length = 0);
 
         static std::vector<File::Info> getList(
             const std::string &path, std::function<bool(const File::Info &)> const &filter = nullptr);
