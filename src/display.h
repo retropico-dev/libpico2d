@@ -120,9 +120,17 @@ namespace p2d {
             drawSurface(surface, {0, 0, surface->getSize().x, surface->getSize().y});
         }
 
+        // each line starts at x (Adafruit GFX alone would restart the lines after a '\n' at column 0)
         void drawText(int16_t x, int16_t y, const std::string &text) {
-            Adafruit_GFX::setCursor(x, y);
-            print(text.c_str());
+            size_t start = 0;
+            while (true) {
+                const size_t nl = text.find('\n', start);
+                Adafruit_GFX::setCursor(x, y);
+                print(text.substr(start, nl == std::string::npos ? std::string::npos : nl - start).c_str());
+                if (nl == std::string::npos) break;
+                y = (int16_t) (y + textsize_y * (gfxFont ? gfxFont->yAdvance : 8));
+                start = nl + 1;
+            }
         }
 
         void drawText(const Utility::Vec2i &pos, const std::string &text) {

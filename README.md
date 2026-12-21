@@ -151,7 +151,8 @@ directory resets the pins to the new table.
 | `PLATFORM_LINUX` | OFF | build for Linux with SDL2 instead of the pico-sdk |
 | `PICO_BOARD` | `waveshare_rp2040_plus_16mb` | pico-sdk board (sets the chip and flash size) |
 | `PICO_DISPLAY_ST7789` | ON | ST7789 LCD driver |
-| `PICO_DISPLAY_ROTATION` | 0 | 0, 90, 180, 270 |
+| `PICO_DISPLAY_WIDTH` / `PICO_DISPLAY_HEIGHT` | 240 / 240 | LCD size (`DISPLAY_WIDTH` / `DISPLAY_HEIGHT` in the code): 240x240, or 320x240 for a 240x320 panel in landscape |
+| `PICO_DISPLAY_ROTATION` | 0 (90 when wider than tall) | 0, 90, 180, 270 |
 | `PICO_PSRAM` | OFF | PSRAM heap (`GPIO_PIN_PSRAM_CS`) |
 | `PICO_DEBUG_UART` / `PICO_DEBUG_USB` | OFF | stdio on UART0 or USB |
 | `PICO2D_FLASH_OFFSET_CACHE` | `0x500000` | raw flash area (see above) |

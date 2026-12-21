@@ -7,8 +7,12 @@
 
 #define TEST_LINE_BUFFER 1
 
+#ifndef DISPLAY_WIDTH                  // PICO_DISPLAY_WIDTH / PICO_DISPLAY_HEIGHT (CMake)
 #define DISPLAY_WIDTH 240
+#endif
+#ifndef DISPLAY_HEIGHT
 #define DISPLAY_HEIGHT 240
+#endif
 
 // Delays
 #define ST7789_RST_DELAY     120  // ms, wait before sending Sleep Out command
