@@ -38,13 +38,15 @@ function(add_pico2d_gpio_definitions flags)
             SD_CS 26 SD_CLK 22 SD_MOSI 21 SD_MISO 27
             AUDIO_DATA 20 AUDIO_CLOCK 18 AUDIO_LRC 19
             BTN_VOL_UP 6 BTN_VOL_DOWN 7 BTN_UP 8 BTN_LEFT 9 BTN_DOWN 10 BTN_RIGHT 11
-            BTN_SELECT 12 BTN_START 13 BTN_A 15 BTN_B 14 BTN_SLEEP -1 PWR_HOLD -1 VBAT 29)
+            BTN_SELECT 12 BTN_START 13 BTN_A 15 BTN_B 14 BTN_SLEEP -1 PWR_HOLD -1 VBAT 29
+            UART_TX 16 UART_RX 17)
     set(_p2d_pins_rp2350
             LCD_CLK 10 LCD_DIN 11 LCD_DC 8 LCD_CS 9 LCD_RST -1 LCD_BL 13
             SD_CS 23 SD_CLK 18 SD_MOSI 19 SD_MISO 20
             AUDIO_DATA 24 AUDIO_CLOCK 25 AUDIO_LRC 26
             BTN_VOL_UP 21 BTN_VOL_DOWN 22 BTN_UP 1 BTN_LEFT 3 BTN_DOWN 2 BTN_RIGHT 4
-            BTN_SELECT 16 BTN_START 15 BTN_A 5 BTN_B 6 BTN_SLEEP -1 PWR_HOLD 28 VBAT 29)
+            BTN_SELECT 16 BTN_START 15 BTN_A 5 BTN_B 6 BTN_SLEEP -1 PWR_HOLD 28 VBAT 29
+            UART_TX 0 UART_RX -1)
 
     if (NOT PICO2D_PINOUT)
         if (PICO_PLATFORM MATCHES "^rp2350")
@@ -79,11 +81,30 @@ function(add_pico2d_gpio_definitions flags)
         list(GET _list ${_j} _pin)
         add_gpio_definition(${flags} "GPIO_PIN_${_name}" "${_pin}")
     endforeach ()
-    # debug uart: GP16/17 on the rp2040 board; TX only on GP0 on the rp2350 board (GP16/17 are SELECT and LCD_TE)
-    if (PICO2D_PINOUT STREQUAL "rp2350")
-        list(APPEND ${flags} -DPICO_DEFAULT_UART_TX_PIN=0 -DPICO_DEFAULT_UART_RX_PIN=-1)
-    else ()
-        list(APPEND ${flags} -DPICO_DEFAULT_UART_TX_PIN=16 -DPICO_DEFAULT_UART_RX_PIN=17)
+    # debug uart (PICO_DEBUG_UART): GPIO_PIN_UART_TX / GPIO_PIN_UART_RX (-1 = none). The UART instance follows
+    # from the pins: TX on a pin = 0 mod 4, RX on a pin = 1 mod 4; UART0 on GP0-3, 12-19, 28-29, UART1 on
+    # GP4-11, 20-27 (+ 32 on the RP2350B, same pattern)
+    set(_uart -1)
+    foreach (_dir TX RX)
+        set(_pin ${GPIO_PIN_UART_${_dir}})
+        if (_pin GREATER -1)
+            math(EXPR _mod "${_pin} % 4")
+            math(EXPR _inst "((${_pin} % 32 + 4) / 8) % 2")
+            if ((_dir STREQUAL "TX" AND NOT _mod EQUAL 0) OR (_dir STREQUAL "RX" AND NOT _mod EQUAL 1))
+                message(FATAL_ERROR "GPIO_PIN_UART_${_dir}=${_pin}: not a UART ${_dir} pin "
+                        "(TX: GP0/4/8/12/16/20/24/28, RX: GP1/5/9/13/17/21/25/29)")
+            endif ()
+            if (_uart GREATER -1 AND NOT _uart EQUAL _inst)
+                message(FATAL_ERROR "GPIO_PIN_UART_TX=${GPIO_PIN_UART_TX} and GPIO_PIN_UART_RX=${GPIO_PIN_UART_RX} "
+                        "belong to different UARTs")
+            endif ()
+            set(_uart ${_inst})
+        endif ()
+    endforeach ()
+    if (_uart GREATER -1)
+        message(STATUS "debug uart: UART${_uart}")
+        list(APPEND ${flags} -DPICO_DEFAULT_UART=${_uart})
     endif ()
+    list(APPEND ${flags} -DPICO_DEFAULT_UART_TX_PIN=${GPIO_PIN_UART_TX} -DPICO_DEFAULT_UART_RX_PIN=${GPIO_PIN_UART_RX})
     set(${flags} "${${flags}}" PARENT_SCOPE)
 endfunction()

@@ -135,7 +135,7 @@ Waveshare RP2040-Plus 16 MB) and `rp2350` (RetroPico RP2350 board).
 | Audio I2S | DATA 20, BCLK 18, LRCLK 19 | DATA 24, BCLK 25, LRCLK 26 |
 | Buttons | UP 8, DOWN 10, LEFT 9, RIGHT 11, A (B1) 15, B (B2) 14, SELECT 12, START 13, VOL+ 6, VOL- 7 | UP 1, DOWN 2, LEFT 3, RIGHT 4, A (B1) 5, B (B2) 6, SELECT 16, START 15, VOL+ 21, VOL- 22 |
 | Power latch (`PWR_HOLD`, driven high at boot) | - | 28 |
-| Debug UART TX / RX | 16 / 17 | 0 / - |
+| Debug UART TX / RX (`UART_TX` / `UART_RX`, UART0 or 1 from the pins) | 16 / 17 | 0 / - |
 
 Every pin can be changed on the CMake command line with its name, for example
 `-DGPIO_PIN_LCD_CLK=10 -DGPIO_PIN_BTN_A=2`; `-1` disables an optional pin (`GPIO_PIN_LCD_RST`,
