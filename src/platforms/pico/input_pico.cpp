@@ -48,6 +48,52 @@ PicoInput::PicoInput() : Input() {
 #endif
 }
 
+#if defined(PICO_DEBUG_UART) || defined(PICO_DEBUG_USB)
+#include <pico/time.h>
+
+// Keyboard on the debug console: a terminal sends characters, never key releases. A key counts as held
+// until P2D_UART_KEY_HOLD_MS after its last character: the terminal's key repeat (a character every
+// ~30-40 ms) then keeps it held, and a single tap is one short press (no "autofire").
+// Keys: 1 = B1, 2 = B2, 4 = SELECT, 5 = START, arrows (ESC [ A/B/C/D) = d-pad, q = QUIT.
+#ifndef P2D_UART_KEY_HOLD_MS
+#define P2D_UART_KEY_HOLD_MS 120
+#endif
+
+uint16_t PicoInput::uartButtons() {
+    static const uint16_t s_buttons[] = {B1, B2, SELECT, START, UP, DOWN, RIGHT, LEFT};
+    static uint32_t s_until[8];         // per button: held until this time (ms)
+    static int s_esc;                   // escape sequence state: 0, 1 (ESC), 2 (ESC [)
+    const uint32_t now = to_ms_since_boot(get_absolute_time());
+    uint16_t quit = 0;
+
+    int c;
+    while ((c = getchar_timeout_us(0)) >= 0) {
+        int b = -1;
+        if (s_esc == 1) {
+            s_esc = c == '[' ? 2 : 0;
+            continue;
+        }
+        if (s_esc == 2) {
+            s_esc = 0;
+            if (c >= 'A' && c <= 'D') b = 4 + (c - 'A');    // up, down, right, left
+        } else if (c == 27) {
+            s_esc = 1;
+        } else if (c == '1') b = 0;
+        else if (c == '2') b = 1;
+        else if (c == '4') b = 2;
+        else if (c == '5') b = 3;
+        else if (c == 'q') quit = QUIT;
+        if (b >= 0) s_until[b] = now + P2D_UART_KEY_HOLD_MS;
+    }
+
+    uint16_t buttons = quit;
+    for (int i = 0; i < 8; i++) {
+        if ((int32_t) (s_until[i] - now) > 0) buttons |= s_buttons[i];
+    }
+    return buttons;
+}
+#endif
+
 void PicoInput::onUpdate() {
     // reset buttons state
     m_buttons = 0;
@@ -65,38 +111,7 @@ void PicoInput::onUpdate() {
 #endif
 
 #if defined(PICO_DEBUG_UART) || defined(PICO_DEBUG_USB)
-    int c = getchar_timeout_us(0);
-    switch (c) {
-        case 49: // NUMPAD 1
-            m_buttons |= B1;
-            break;
-        case 50: // NUMPAD 2
-            m_buttons |= B2;
-            break;
-        case 52: // NUMPAD 4
-            m_buttons |= SELECT;
-            break;
-        case 53: // NUMPAD 5
-            m_buttons |= START;
-            break;
-        case 65: // ARROW UP
-            m_buttons |= UP;
-            break;
-        case 66: // ARROW DOWN
-            m_buttons |= DOWN;
-            break;
-        case 67: // ARROW RIGHT
-            m_buttons |= RIGHT;
-            break;
-        case 68: // ARROW LEFT
-            m_buttons |= LEFT;
-            break;
-        case 'q':
-            m_buttons |= QUIT;
-            break;
-        default:
-            break;
-    }
+    m_buttons |= uartButtons();
 #endif
 
     // handle repeat delay

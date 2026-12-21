@@ -11,6 +11,9 @@ namespace p2d {
         PicoInput();
 
         void onUpdate() override;
+
+    private:
+        static uint16_t uartButtons();  // keys typed on the debug console (PICO_DEBUG_UART / USB)
     };
 }
 
