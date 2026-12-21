@@ -1,3 +1,4 @@
+#include <cstring>
 //
 // Created by cpasjuste on 19/01/24.
 //
@@ -97,15 +98,31 @@ static void sd_end() {
     spi_transfer_byte(0xFF);
 }
 
+// CRC7 of a command (with the end bit): required once CRC checking is on (CMD59)
+static uint8_t crc7(const uint8_t *data, int len) {
+    uint8_t crc = 0;
+    while (len--) {
+        uint8_t d = *data++;
+        for (int j = 0; j < 8; j++) {
+            crc <<= 1;
+            if ((d & 0x80) ^ (crc & 0x80)) crc ^= 0x09;
+            d <<= 1;
+        }
+    }
+    return (uint8_t) ((crc << 1) | 1);
+}
+
 static void sd_write_command(uint8_t cmd, uint32_t param, uint8_t crc) {
+    (void) crc; // always computed (the fixed CMD0/CMD8 values are the same)
     uint8_t buf[]{
         uint8_t(0x40 | cmd),
         uint8_t(param >> 24),
         uint8_t(param >> 16),
         uint8_t(param >> 8),
         uint8_t(param),
-        crc
+        0
     };
+    buf[5] = crc7(buf, 5);
 
     spi_write(buf, sizeof(buf));
 }
@@ -147,20 +164,57 @@ static uint8_t sd_command3_7(uint8_t cmd, uint32_t param, uint32_t &res_data, ui
     return res;
 }
 
+// CRC16-CCITT (poly 0x1021, init 0): the card sends it after every data block, even with CRC checking
+// off (CMD59), so received data is always checked and a bad block is read again (marginal wiring:
+// jumper wires at a high SD clock flip a bit now and then)
+static uint16_t s_crc16_table[256];
+
+static void crc16_init() {
+    for (uint32_t i = 0; i < 256; i++) {
+        uint16_t c = (uint16_t) (i << 8);
+        for (int b = 0; b < 8; b++) c = (uint16_t) (c & 0x8000 ? (c << 1) ^ 0x1021 : c << 1);
+        s_crc16_table[i] = c;
+    }
+}
+
+static uint16_t crc16(const uint8_t *data, int len) {
+    uint16_t crc = 0;
+    while (len--) crc = (uint16_t) ((crc << 8) ^ s_crc16_table[((crc >> 8) ^ *data++) & 0xff]);
+    return crc;
+}
+
+// read/write attempts on a damaged block before giving up
+#ifndef P2D_SD_READ_RETRIES
+#define P2D_SD_READ_RETRIES 8
+#endif
+
+static uint32_t s_crc_errors = 0;
+static uint8_t s_last_r1 = 0;      // diagnostics: the card's last answer to a read command
+static bool s_last_timeout = false; // diagnostics: no data start token   // blocks read again after a CRC mismatch
+
 static bool sd_read_block(uint8_t *buffer, int len) {
     // wait for start token
     absolute_time_t timeout_time = make_timeout_time_ms(SD_READ_TIMEOUT);
 
-    while (spi_transfer_byte(0xFF) != 0xFE) {
-        if (absolute_time_diff_us(get_absolute_time(), timeout_time) <= 0)
+    s_last_timeout = false;
+    uint8_t token;
+    while ((token = spi_transfer_byte(0xFF)) != 0xFE) {
+        if (absolute_time_diff_us(get_absolute_time(), timeout_time) <= 0) {
+            s_last_timeout = true;
+            s_last_r1 = token;
             return false;
+        }
     }
 
     spi_read(buffer, len);
 
     // crc
-    spi_transfer_byte(0xFF);
-    spi_transfer_byte(0xFF);
+    uint16_t crc = (uint16_t) (spi_transfer_byte(0xFF) << 8);
+    crc |= spi_transfer_byte(0xFF);
+    if (crc != crc16(buffer, len)) {
+        s_crc_errors++;
+        return false;
+    }
 
     return true;
 }
@@ -172,6 +226,8 @@ static uint8_t sd_command_read_block(uint8_t cmd, uint32_t addr, uint8_t *buffer
     sd_write_command(cmd, addr, 1);
 
     uint8_t res = sd_read_response();
+    s_last_r1 = res;
+    s_last_timeout = false;
 
     if (res == 0) {
         int len = 512;
@@ -198,6 +254,8 @@ static uint8_t sd_command_read_block_multiple(uint8_t cmd, uint32_t addr, uint8_
     sd_write_command(cmd, addr, 1);
 
     uint8_t res = sd_read_response();
+    s_last_r1 = res;
+    s_last_timeout = false;
 
     if (res == 0) {
         // likely only used with CMD 18
@@ -242,13 +300,14 @@ static uint8_t sd_command_write_block(uint8_t cmd, uint32_t addr, const uint8_t 
         spi_transfer_byte(0xFE); // start token (different for CMD25)
 
         int len = 512;
+        const uint16_t crc = crc16(buffer, len);
 
         for (int i = 0; i < len; i++)
             spi_transfer_byte(*buffer++);
 
-        // crc
-        spi_transfer_byte(0xFF);
-        spi_transfer_byte(0xFF);
+        // crc: the card checks it (CRC on, CMD59) and answers 0x0B instead of 0x05 if the block got damaged
+        spi_transfer_byte((uint8_t) (crc >> 8));
+        spi_transfer_byte((uint8_t) crc);
 
         auto dataRes = spi_transfer_byte(0xFF) & 0x1F;
 
@@ -269,7 +328,22 @@ static uint8_t sd_command_write_block(uint8_t cmd, uint32_t addr, const uint8_t 
     return res;
 }
 
+// set the SD clock (after io_sdcard_init); returns the clock really used, in MHz
+float p2d::io_sdcard_set_clock(float mhz) {
+#if defined(P2D_SD_MAX_MHZ) && P2D_SD_MAX_MHZ > 0
+    if (mhz > P2D_SD_MAX_MHZ) mhz = P2D_SD_MAX_MHZ;
+#endif
+    const uint32_t sys_hz = clock_get_hz(clk_sys);
+    const auto bit_hz = (uint32_t) (mhz * 1000000.0f);
+    uint32_t div = (sys_hz + 3 * bit_hz - 1) / (3 * bit_hz);
+    if (div < 1) div = 1;
+    pio_sm_set_clkdiv_int_frac(sd_pio, sd_sm, (uint16_t) div, 0);
+    pio_sm_restart(sd_pio, sd_sm);
+    return (float) sys_hz / (3.0f * (float) div) / 1e6f;
+}
+
 bool p2d::io_sdcard_init(float spiMhz) {
+    crc16_init();
 #if GPIO_PIN_SD_CS < 0 || GPIO_PIN_SD_CLK < 0 || GPIO_PIN_SD_MOSI < 0 || GPIO_PIN_SD_MISO < 0
     return false;
 #else
@@ -300,8 +374,8 @@ bool p2d::io_sdcard_init(float spiMhz) {
 
         gpio_pull_up(SD_PIN_MISO);
 
-        // SPI is synchronous, so bypass input synchronizer to reduce input delay.
-        hw_set_bits(&sd_pio->input_sync_bypass, 1u << SD_PIN_MISO);
+        // MISO goes through the input synchronizer: read just before the clock's rising edge (spi.pio)
+        hw_clear_bits(&sd_pio->input_sync_bypass, 1u << SD_PIN_MISO);
 
         pio_sm_init(sd_pio, sd_sm, offset, &c);
         pio_sm_set_enabled(sd_pio, sd_sm, true);
@@ -314,8 +388,8 @@ bool p2d::io_sdcard_init(float spiMhz) {
         sd_io_initialised = true;
     }
 
-    // go slow for init
-    pio_sm_set_clkdiv(sd_pio, sd_sm, 250);
+    // go slow for init: <= 400 kHz (3 PIO cycles per bit, spi.pio)
+    pio_sm_set_clkdiv_int_frac(sd_pio, sd_sm, (uint16_t) ((clock_get_hz(clk_sys) + 3 * 400000 - 1) / (3 * 400000)), 0);
 
     uint8_t buf[]{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
     spi_write(buf, sizeof(buf));
@@ -379,7 +453,7 @@ bool p2d::io_sdcard_init(float spiMhz) {
     }
 
     // defaults, but make sure
-    sd_command1(59, 0); // CRC_ON_OFF
+    sd_command1(59, 1); // CRC_ON_OFF: on, the card rejects damaged commands and written blocks (retried)
     sd_command1(16, 512); // SET_BLOCKLEN
 
     // read OCR
@@ -416,23 +490,34 @@ bool p2d::io_sdcard_init(float spiMhz) {
         card_size_blocks = (((int32_t(csd[7] & 0x3F) << 16) | (uint32_t(csd[8]) << 8) | csd[9]) + 1) * 1024;
     }
 
-    // 62.5f = pico default @ 125 Mhz sys clock
-    auto sys_clock = (uint16_t) (clock_get_hz(clk_sys) / 1000000);
-    auto clock_div = (float) sys_clock * (62.5f / spiMhz) / 125;
-
-    // attempt high speed
+    // attempt high speed (not when the clock is capped at 25 MHz or less: no need, and the card's output
+    // timing changes in that mode)
+    float target_mhz = spiMhz;
     uint8_t switch_res[64];
-    if (sd_command_read_block(6, 0x80FFFFF1, switch_res) == 0) { // SWITCH
+#if defined(P2D_SD_MAX_MHZ) && P2D_SD_MAX_MHZ > 0
+    const bool try_hs = P2D_SD_MAX_MHZ > spiMhz;
+#else
+    const bool try_hs = true;
+#endif
+    if (try_hs && sd_command_read_block(6, 0x80FFFFF1, switch_res) == 0) { // SWITCH
         if ((switch_res[16] & 0xF) == 1)
-            clock_div /= 2; // successful switch, double speed
+            target_mhz *= 2; // successful switch, double speed
     }
+#if defined(P2D_SD_MAX_MHZ) && P2D_SD_MAX_MHZ > 0
+    if (target_mhz > P2D_SD_MAX_MHZ) target_mhz = P2D_SD_MAX_MHZ; // PICO2D_SD_MAX_MHZ (CMake)
+#endif
 
-    if (clock_div < 1.0f) clock_div = 1.0f;
-    pio_sm_set_clkdiv(sd_pio, sd_sm, clock_div);
+    // whole divider (an even clock), rounded up so the card is never clocked faster than asked;
+    // 3 PIO cycles per bit (spi.pio)
+    const uint32_t sys_hz = clock_get_hz(clk_sys);
+    const auto bit_hz = (uint32_t) (target_mhz * 1000000.0f);
+    uint32_t div = (sys_hz + 3 * bit_hz - 1) / (3 * bit_hz);
+    if (div < 1) div = 1;
+    pio_sm_set_clkdiv_int_frac(sd_pio, sd_sm, (uint16_t) div, 0);
     pio_sm_restart(sd_pio, sd_sm);
 
-    printf("Io: detected %s card @ %i Mhz \r\n",
-           is_v2 ? (is_hcs ? "SDHC" : "SDv2") : "SDv1", (uint16_t) spiMhz);
+    printf("Io: detected %s card @ %.1f Mhz\r\n",
+           is_v2 ? (is_hcs ? "SDHC" : "SDv2") : "SDv1", (double) sys_hz / (3.0 * div) / 1e6);
 
     return true;
 #endif
@@ -452,20 +537,30 @@ std::string p2d::io_sdcard_get_size_string() {
 }
 
 int32_t p2d::io_sdcard_read(uint32_t sector, uint32_t offset, void *buffer, uint32_t size_bytes) {
-    if (!is_hcs)
-        sector *= 512;
+    const uint32_t blocks = size_bytes / 512;
+    auto *buf = (uint8_t *) buffer;
+    uint32_t done = 0;
+    int retries = 0;
 
-    auto blocks = size_bytes / 512;
-
-    if (blocks == 1) {
-        if (sd_command_read_block(17, sector, (uint8_t *) buffer) != 0) // READ_SINGLE_BLOCK
-            return 0;
-        return (int32_t) size_bytes;
-    } else {
+    // a block with a bad CRC (or a timeout) ends the transfer: go on from that block, a few times
+    while (done < blocks) {
+        const uint32_t addr = is_hcs ? sector + done : (sector + done) * 512;
         uint32_t read = 0;
-        sd_command_read_block_multiple(18, sector, (uint8_t *) buffer, (int) blocks, read);
-        return (int32_t) read;
+        if (blocks - done == 1) {
+            if (sd_command_read_block(17, addr, buf + done * 512) == 0) read = 512; // READ_SINGLE_BLOCK
+        } else {
+            sd_command_read_block_multiple(18, addr, buf + done * 512, (int) (blocks - done), read);
+        }
+        done += read / 512;
+        if (done < blocks && ++retries > P2D_SD_READ_RETRIES) {
+            printf("io_sdcard_read: sector %lu: read failed after %i retries (%lu crc errors so far, %s 0x%02X)\r\n",
+                   (unsigned long) (sector + done), P2D_SD_READ_RETRIES, (unsigned long) s_crc_errors,
+                   s_last_timeout ? "no data, last byte" : "answer", s_last_r1);
+            break;
+        }
     }
+
+    return (int32_t) (done * 512);
 }
 
 int32_t p2d::io_sdcard_write(uint32_t sector, uint32_t offset, const uint8_t *buffer, uint32_t size_bytes) {
@@ -477,9 +572,19 @@ int32_t p2d::io_sdcard_write(uint32_t sector, uint32_t offset, const uint8_t *bu
     int32_t written = 0;
 
     // TODO: multi block writes
+    int retries = 0;
     while (blocks--) {
-        if (sd_command_write_block(24, sector, (uint8_t *) buffer + written) != 0) // WRITE_SINGLE_BLOCK
+        // a block the card rejected (bad CRC) or a failed command: write it again, a few times
+        bool ok;
+        while (!(ok = sd_command_write_block(24, sector, buffer + written) == 0) // WRITE_SINGLE_BLOCK
+               && ++retries <= P2D_SD_READ_RETRIES) {
+            s_crc_errors++;
+        }
+        if (!ok) {
+            printf("io_sdcard_write: sector %lu: write failed after %i retries\r\n", (unsigned long) sector,
+                   P2D_SD_READ_RETRIES);
             break;
+        }
 
         written += 512;
         if (!is_hcs)

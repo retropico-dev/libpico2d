@@ -155,6 +155,7 @@ directory resets the pins to the new table.
 | `PICO_DISPLAY_ROTATION` | 0 (90 when wider than tall) | 0, 90, 180, 270 |
 | `PICO_PSRAM` | OFF | PSRAM heap (`GPIO_PIN_PSRAM_CS`) |
 | `PICO2D_RP2350_SYS_KHZ` | 360000 | RP2350 system clock in kHz, with or without PSRAM (must be exact from the 12 MHz crystal) |
+| `PICO2D_SD_MAX_MHZ` | 0 (no cap) | SD card clock cap in MHz. Reads and writes are CRC checked and retried, so this only avoids retries on marginal wiring (e.g. 15 for jumper wires) |
 | `PICO_DEBUG_UART` / `PICO_DEBUG_USB` | OFF | stdio on UART0 or USB |
 | `PICO2D_FLASH_OFFSET_CACHE` | `0x500000` | raw flash area (see above) |
 | `PICO2D_FLASH_OFFSET_FATFS` | `0x600000` | start of `flash:` |

@@ -7,6 +7,7 @@
 
 namespace p2d {
     bool io_sdcard_init(float spiMhz = 25.0f); // TODO: bump speed on real hardware
+    float io_sdcard_set_clock(float mhz);
 
     uint64_t io_sdcard_get_size();
 
