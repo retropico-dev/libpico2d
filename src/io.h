@@ -192,6 +192,14 @@ namespace p2d {
 
         static void flashWriteDone();
 
+        // Background erase of the flash's free space (call when idle, e.g. no input for a while):
+        // erases at most one 64 KB block whose clusters are all free and that isn't blank yet, so a
+        // later copy there only programs (about 0.3 s blocked per block erased). Returns true while
+        // there may be more to do; flashIdleEraseRestart() after files are deleted.
+        static bool flashIdleErase();
+
+        static void flashIdleEraseRestart();
+
         static bool copy(const File &src, const File &dst,
                          const CopyProgressCallback &callback = nullptr, uint32_t length = 0);
 

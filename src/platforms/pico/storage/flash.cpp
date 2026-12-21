@@ -114,6 +114,12 @@ void p2d::io_flash_pre_erase(uint32_t sector, uint32_t count,
     s_pre_end = end;
 }
 
+bool p2d::io_flash_erase_block_if_used(uint32_t offset) {
+    if (flash_blank(offset, 0x10000)) return false;
+    flash_mutate(offset, 0x10000, 0, nullptr, 0);
+    return true;
+}
+
 void p2d::io_flash_pre_erase_end() {
     s_pre_start = s_pre_end = 0;
 }

@@ -34,6 +34,9 @@ namespace p2d {
 
     void io_flash_pre_erase_end();
 
+    // erases the 64 KB block at this absolute flash offset unless it is blank: true when erased
+    bool io_flash_erase_block_if_used(uint32_t offset);
+
     // write a sector (4096 bytes) anywhere in flash
     void io_flash_write_sector(uint32_t offset, const uint8_t *buffer);
 

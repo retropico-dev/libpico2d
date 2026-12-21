@@ -63,6 +63,8 @@ void p2d::io_flash_pre_erase(uint32_t sector, uint32_t count,
 
 void p2d::io_flash_pre_erase_end() {}
 
+bool p2d::io_flash_erase_block_if_used(uint32_t offset) { return false; }
+
 int32_t p2d::io_flash_write(uint32_t sector, uint32_t offset, const uint8_t *buffer, uint32_t size_bytes) {
     fseek(fh, FLASH_TARGET_OFFSET_FATFS + sector * BLOCK_SIZE, SEEK_SET);
     size_t written = fwrite(buffer, BLOCK_SIZE, size_bytes / BLOCK_SIZE, fh) * BLOCK_SIZE;

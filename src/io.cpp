@@ -170,6 +170,7 @@ bool Io::format(const Io::Device &device) {
         printf("Io::format: format failed! (%i)\r\n", res);
         return false;
     }
+    if (device == Device::Flash) flashIdleEraseRestart();
 
     res = f_mount(fs, path.c_str(), 1);
     if (res != FR_OK) {
@@ -290,6 +291,55 @@ bool Io::prepareFlashFile(const File &dst, const uint32_t size, const CopyProgre
 
 void Io::flashWriteDone() {
     io_flash_pre_erase_end();
+}
+
+static uint32_t s_idle_block;       // next block to look at (index from the first data block)
+static uint32_t s_idle_quiet;       // blocks looked at in a row with nothing to erase
+static bool s_idle_done;            // a whole pass found nothing: wait for a restart
+static uint32_t s_idle_erased;      // blocks erased since the restart (log)
+
+void Io::flashIdleEraseRestart() {
+    s_idle_done = false;
+    s_idle_quiet = 0;
+}
+
+bool Io::flashIdleErase() {
+    FATFS *fs = &flash_fs;
+    if (s_idle_done || !fs->fs_type || fs->wflag) return false;    // not mounted / FAT changes not written yet
+    constexpr uint32_t BLOCK = 0x10000;
+    const uint32_t cbytes = (uint32_t) fs->csize * FLASH_SECTOR_SIZE;
+    const uint32_t data_start = FLASH_TARGET_OFFSET_FATFS + (uint32_t) fs->database * FLASH_SECTOR_SIZE;
+    const uint32_t data_end = data_start + (uint32_t) (fs->n_fatent - 2) * cbytes;
+    const uint32_t first = (data_start + BLOCK - 1) & ~(BLOCK - 1);
+    const uint32_t blocks = data_end > first ? (data_end - first) / BLOCK : 0;
+    if (!blocks) {
+        s_idle_done = true;
+        return false;
+    }
+    for (int n = 0; n < 4; n++) {      // a few blocks per call: each check reads 64 KB of flash
+        if (s_idle_quiet >= blocks) {
+            s_idle_done = true;
+            if (s_idle_erased) printf("Io: flash free space erased in the background (%lu blocks of 64 KB)\r\n",
+                                      (unsigned long) s_idle_erased);
+            s_idle_erased = 0;
+            return false;
+        }
+        const uint32_t blk = first + (s_idle_block % blocks) * BLOCK;
+        s_idle_block = (s_idle_block + 1) % blocks;
+        // only blocks entirely made of free clusters
+        bool free = true;
+        for (uint32_t a = blk; a < blk + BLOCK && free; a += FLASH_SECTOR_SIZE) {
+            const DWORD c = 2 + (a - data_start) / cbytes;
+            free = f_cluster_status(fs, c) == 0;
+        }
+        if (free && io_flash_erase_block_if_used(blk)) {
+            s_idle_quiet = 0;
+            s_idle_erased++;
+            return true;
+        }
+        s_idle_quiet++;
+    }
+    return true;
 }
 
 bool Io::copy(const std::string &src, const std::string &dst, const CopyProgressCallback &callback,
@@ -614,7 +664,9 @@ bool Io::FatFs::file_exists(const std::string &path) {
 }
 
 bool Io::FatFs::remove_file(const std::string &path) {
-    return f_unlink(path.c_str()) == FR_OK;
+    const bool ok = f_unlink(path.c_str()) == FR_OK;
+    if (ok && Utility::startWith(path, "flash:")) flashIdleEraseRestart();   // freed space to erase
+    return ok;
 }
 
 bool Io::FatFs::is_files_open() {

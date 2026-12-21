@@ -4745,6 +4745,15 @@ FRESULT f_stat (
 #if !FF_FS_READONLY
 /*-----------------------------------------------------------------------*/
 /* Get Number of Free Clusters                                           */
+/* pico2d: a cluster's FAT entry (0: free), for the flash's idle erase */
+DWORD f_cluster_status (FATFS* fs, DWORD clst)
+{
+	FFOBJID obj;
+	memset(&obj, 0, sizeof(obj));
+	obj.fs = fs;
+	return get_fat(&obj, clst);
+}
+
 /*-----------------------------------------------------------------------*/
 
 FRESULT f_getfree (
