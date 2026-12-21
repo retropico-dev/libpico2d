@@ -54,14 +54,14 @@ PicoInput::PicoInput() : Input() {
 // Keyboard on the debug console: a terminal sends characters, never key releases. A key counts as held
 // until P2D_UART_KEY_HOLD_MS after its last character: the terminal's key repeat (a character every
 // ~30-40 ms) then keeps it held, and a single tap is one short press (no "autofire").
-// Keys: 1 = B1, 2 = B2, 4 = SELECT, 5 = START, arrows (ESC [ A/B/C/D) = d-pad, q = QUIT.
+// Keys: 1 = B1, 2 = B2, 4 = SELECT, 5 = START, arrows (ESC [ A/B/C/D) = d-pad, +/- = volume, q = QUIT.
 #ifndef P2D_UART_KEY_HOLD_MS
 #define P2D_UART_KEY_HOLD_MS 120
 #endif
 
 uint16_t PicoInput::uartButtons() {
-    static const uint16_t s_buttons[] = {B1, B2, SELECT, START, UP, DOWN, RIGHT, LEFT};
-    static uint32_t s_until[8];         // per button: held until this time (ms)
+    static const uint16_t s_buttons[] = {B1, B2, SELECT, START, UP, DOWN, RIGHT, LEFT, VOL_UP, VOL_DOWN};
+    static uint32_t s_until[10];         // per button: held until this time (ms)
     static int s_esc;                   // escape sequence state: 0, 1 (ESC), 2 (ESC [)
     const uint32_t now = to_ms_since_boot(get_absolute_time());
     uint16_t quit = 0;
@@ -82,12 +82,14 @@ uint16_t PicoInput::uartButtons() {
         else if (c == '2') b = 1;
         else if (c == '4') b = 2;
         else if (c == '5') b = 3;
+        else if (c == '+') b = 8;
+        else if (c == '-') b = 9;
         else if (c == 'q') quit = QUIT;
         if (b >= 0) s_until[b] = now + P2D_UART_KEY_HOLD_MS;
     }
 
     uint16_t buttons = quit;
-    for (int i = 0; i < 8; i++) {
+    for (int i = 0; i < 10; i++) {
         if ((int32_t) (s_until[i] - now) > 0) buttons |= s_buttons[i];
     }
     return buttons;
