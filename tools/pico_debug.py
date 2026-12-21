@@ -159,10 +159,12 @@ class App:
             row.pack(anchor='w', fill=tk.X, pady=1)
             tk.Label(row, text=keys, font=mono, fg='#05a', width=23, anchor='w').pack(side=tk.LEFT)
             tk.Label(row, text=what, anchor='w').pack(side=tk.LEFT)
-        tk.Label(side, text='\nKeys only work while this window\nhas the focus. Ctrl+L clears the log.',
+        tk.Label(side, text='\nKeys only work while this window\nhas the focus. Select text with the\nmouse, Ctrl+C copies it; Ctrl+L\nclears the log.',
                  justify=tk.LEFT, fg='#666').pack(anchor='w')
         self.autoscroll = tk.BooleanVar(value=True)
         tk.Checkbutton(side, text='Follow the log', variable=self.autoscroll, takefocus=0).pack(anchor='w', pady=6)
+        tk.Button(side, text='Copy all', takefocus=0, command=self.copy_all).pack(anchor='w')
+        tk.Button(side, text='Save log', takefocus=0, command=self.save_log).pack(anchor='w', pady=4)
 
         self.log = tk.Text(body, font=mono, bg='#111', fg='#ddd', insertbackground='#ddd', wrap=tk.NONE)
         sb = tk.Scrollbar(body, command=self.log.yview)
@@ -172,8 +174,19 @@ class App:
         self.log.tag_configure('info', foreground='#e8a33c')
         # keys go to the device wherever the focus is: the log's own bindings come first (they would
         # edit the text) and end the event there, the window-wide ones cover the rest
-        self.log.bind('<KeyPress>', lambda e: self.on_press(e) or 'break')
+        # read only (disabled: selection and copy still work); Ctrl shortcuts go on to the text's own
+        # bindings (Ctrl+C copies the selection)
+        self.log.configure(state=tk.DISABLED)
+        self.log.bind('<KeyPress>', lambda e: None if self.on_press(e) == 'ctrl' else 'break')
         self.log.bind('<KeyRelease>', lambda e: self.on_release(e) or 'break')
+        # right click menu
+        self.menu = tk.Menu(root, tearoff=0)
+        self.menu.add_command(label='Copy', command=self.copy_selection)
+        self.menu.add_command(label='Copy all', command=self.copy_all)
+        self.menu.add_command(label='Save log', command=self.save_log)
+        self.menu.add_separator()
+        self.menu.add_command(label='Clear', command=self.clear)
+        self.log.bind('<Button-3>', self.show_menu)
         root.bind_all('<KeyPress>', self.on_press)
         root.bind_all('<KeyRelease>', self.on_release)
         root.bind('<FocusOut>', lambda e: self.release_all())
@@ -187,19 +200,50 @@ class App:
         self.append('[pico_debug] ' + text + '\n', 'info')
 
     def append(self, text, tag=None):
+        self.log.configure(state=tk.NORMAL)
         self.log.insert(tk.END, text, tag)
         lines = int(self.log.index('end-1c').split('.')[0])
         if lines > MAX_LOG_LINES:
             self.log.delete('1.0', '%d.0' % (lines - MAX_LOG_LINES))
+        self.log.configure(state=tk.DISABLED)
         if self.autoscroll.get():
             self.log.see(tk.END)
 
+    def clear(self):
+        self.log.configure(state=tk.NORMAL)
+        self.log.delete('1.0', tk.END)
+        self.log.configure(state=tk.DISABLED)
+
+    def save_log(self):
+        path = os.path.abspath(time.strftime('pico_debug_%Y%m%d_%H%M%S.log'))
+        try:
+            with open(path, 'w') as f:
+                f.write(self.log.get('1.0', 'end-1c'))
+            self.info('log saved to ' + path)
+        except OSError as err:
+            self.info('could not save the log: %s' % err)
+
+    def show_menu(self, e):
+        has_sel = bool(self.log.tag_ranges('sel'))
+        self.menu.entryconfigure('Copy', state=tk.NORMAL if has_sel else tk.DISABLED)
+        self.menu.tk_popup(e.x_root, e.y_root)
+
+    def copy_selection(self):
+        if self.log.tag_ranges('sel'):
+            self.root.clipboard_clear()
+            self.root.clipboard_append(self.log.get('sel.first', 'sel.last'))
+
+    def copy_all(self):
+        self.root.clipboard_clear()
+        self.root.clipboard_append(self.log.get('1.0', 'end-1c'))
+
     # ---- keys ----
     def on_press(self, e):
-        if e.state & 0x4:                       # Ctrl shortcuts
+        if e.state & 0x4:                       # Ctrl shortcuts: Ctrl+L here, the others (copy) to Tk
             if e.keysym in ('l', 'L'):
-                self.log.delete('1.0', tk.END)
-            return 'break'
+                self.clear()
+                return 'break'
+            return 'ctrl'
         b = KEYS.get(e.keysym)
         if b is None:
             return
