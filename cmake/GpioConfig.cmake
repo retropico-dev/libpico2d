@@ -8,6 +8,10 @@ function(add_gpio_definition flags gpio_name gpio_pin)
         # Use the command line value instead
         list(APPEND ${flags} "-D${gpio_name}=${${gpio_name}}")
         message(STATUS "${gpio_name} => ${${gpio_name}}")
+        # a preset's value only while it is still the cached one (not replaced by a -D since)
+        if (NOT "${_P2D_PRESET_${gpio_name}}" STREQUAL "${${gpio_name}}")
+            unset(_P2D_PRESET_${gpio_name} CACHE)
+        endif ()
     else ()
         # No command line value, use the provided pin
         if (NOT DEFINED gpio_pin)  # Changed from "if (NOT gpio_pin)"
@@ -16,6 +20,7 @@ function(add_gpio_definition flags gpio_name gpio_pin)
 
         # Set the cache variable for future cmake runs
         set(${gpio_name} "${gpio_pin}" CACHE STRING "${gpio_name}")
+        set(_P2D_PRESET_${gpio_name} "${gpio_pin}" CACHE INTERNAL "")   # came from the pinout preset
         list(APPEND ${flags} "-D${gpio_name}=${gpio_pin}")
         message(STATUS "${gpio_name} => ${gpio_pin}")
     endif ()
@@ -55,11 +60,16 @@ function(add_pico2d_gpio_definitions flags)
     set(_list ${_p2d_pins_${PICO2D_PINOUT}})
     list(LENGTH _list _n)
     math(EXPR _last "${_n} - 1")
-    # another pinout was used in this build directory: forget its cached pins
+    # another pinout was used in this build directory: forget the pins its preset set (never one given
+    # with -D: those are kept, a new build directory included)
     if (NOT "${_P2D_PINOUT_APPLIED}" STREQUAL "${PICO2D_PINOUT}")
         foreach (_i RANGE 0 ${_last} 2)
             list(GET _list ${_i} _name)
-            unset(GPIO_PIN_${_name} CACHE)
+            if (DEFINED _P2D_PRESET_GPIO_PIN_${_name}
+                    AND "${_P2D_PRESET_GPIO_PIN_${_name}}" STREQUAL "${GPIO_PIN_${_name}}")
+                unset(GPIO_PIN_${_name} CACHE)
+            endif ()
+            unset(_P2D_PRESET_GPIO_PIN_${_name} CACHE)
         endforeach ()
         set(_P2D_PINOUT_APPLIED "${PICO2D_PINOUT}" CACHE INTERNAL "")
     endif ()
