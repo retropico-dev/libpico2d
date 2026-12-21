@@ -56,13 +56,23 @@ namespace p2d {
 
         static Platform *instance();
 
+        // a picture drawn on the display. The platform's own drawing (onDraw) counts itself; an
+        // application drawing on its own (emulators, with frameskip) calls it once per picture shown
+        void frameDrawn() { m_drawn++; }
+
+        // over the last second: loop updates (an emulator: frames emulated) and pictures drawn
+        float getFps() const { return m_fps; }
+
+        float getDrawnFps() const { return m_drawn_fps; }
+
     protected:
         Display *p_display = nullptr;
         Input *p_input = nullptr;
         Audio *p_audio = nullptr;
         Battery *p_battery = nullptr;
         Clock m_elapsed_clock{}, m_delta_clock{}, m_fps_clock{}, m_special_buttons_clock{};
-        uint16_t m_fps = 0, m_frames = 0;
+        uint32_t m_frames = 0, m_drawn = 0;
+        float m_fps = 0, m_drawn_fps = 0;
         uint32_t m_runtime_minutes = 0;
         bool m_stats_print = true;
     };

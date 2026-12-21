@@ -40,18 +40,20 @@ void Platform::onUpdate(Time delta) {
         m_elapsed_clock.restart();
     }
 
-    // fps
-    if (m_fps_clock.getElapsedTime().asMilliseconds() >= 1000) {
-        m_fps = m_frames;
-        m_frames = 0;
+    // fps: frames over the real time elapsed (the check runs once per frame, a little past the second)
+    const uint64_t fps_us = m_fps_clock.getElapsedTime().asMicroseconds();
+    if (fps_us >= 1000000) {
+        m_fps = (float) ((double) m_frames * 1e6 / (double) fps_us);
+        m_drawn_fps = (float) ((double) m_drawn * 1e6 / (double) fps_us);
+        m_frames = m_drawn = 0;
         m_fps_clock.restart();
         if (m_stats_print) {
             auto heapPercent = (uint16_t) (((float) Utility::getUsedHeap()
                                             / (float) Utility::getTotalHeap()) * 100);
             auto psramPercent = (uint16_t) (((float) Utility::getUsedPSRAMHeap()
                                              / (float) Utility::getTotalPSRAMHeap()) * 100);
-            printf("fps: %i, heap: %i/%i (%i%%), psram: %i/%i (%i%%), battery: %i%% (%.02fv), runtime: %lu minutes\r\n",
-                   m_fps,
+            printf("fps: %.1f (drawn %.1f), heap: %i/%i (%i%%), psram: %i/%i (%i%%), battery: %i%% (%.02fv), runtime: %lu minutes\r\n",
+                   (double) m_fps, (double) m_drawn_fps,
                    Utility::getUsedHeap(), Utility::getTotalHeap(), heapPercent,
                    Utility::getUsedPSRAMHeap(), Utility::getTotalPSRAMHeap(), psramPercent,
                    p_battery->getPercent(), p_battery->getVoltage(), m_runtime_minutes);
@@ -86,6 +88,7 @@ void Platform::onDraw(const Utility::Vec4i &bounds) {
 
         // flip screen
         p_display->flip();
+        m_drawn++;
     }
 }
 

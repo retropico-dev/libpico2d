@@ -55,20 +55,49 @@ PicoInput::PicoInput() : Input() {
 // until P2D_UART_KEY_HOLD_MS after its last character: the terminal's key repeat (a character every
 // ~30-40 ms) then keeps it held, and a single tap is one short press (no "autofire").
 // Keys: 1 = B1, 2 = B2, 4 = SELECT, 5 = START, arrows (ESC [ A/B/C/D) = d-pad, +/- = volume, q = QUIT.
+// tools/pico_debug.py sends the real key state instead: RS (0x1e) + 4 letters 'a'-'p' (one per 4 bits,
+// most significant first: letters, so a lost RS never turns the rest into the terminal keys above), a
+// mask of the buttons held (bit order of s_buttons below, then QUIT), on every change and every 100 ms
+// while held;
+// it counts until P2D_UART_STATE_MS without a new one (the script stopped: all released).
 #ifndef P2D_UART_KEY_HOLD_MS
 #define P2D_UART_KEY_HOLD_MS 120
+#endif
+#ifndef P2D_UART_STATE_MS
+#define P2D_UART_STATE_MS 300
 #endif
 
 uint16_t PicoInput::uartButtons() {
     static const uint16_t s_buttons[] = {B1, B2, SELECT, START, UP, DOWN, RIGHT, LEFT, VOL_UP, VOL_DOWN};
     static uint32_t s_until[10];         // per button: held until this time (ms)
     static int s_esc;                   // escape sequence state: 0, 1 (ESC), 2 (ESC [)
+    static int s_state_n = -1;          // hex digits of a state message read so far (-1: none)
+    static uint32_t s_state, s_state_mask, s_state_until;
     const uint32_t now = to_ms_since_boot(get_absolute_time());
     uint16_t quit = 0;
 
     int c;
     while ((c = getchar_timeout_us(0)) >= 0) {
         int b = -1;
+        if (s_state_n >= 0) {           // a state message from pico_debug.py
+            const int h = c >= 'a' && c <= 'p' ? c - 'a' : -1;
+            if (h < 0) {
+                s_state_n = -1;
+                continue;
+            }
+            s_state = s_state << 4 | (uint32_t) h;
+            if (++s_state_n == 4) {
+                s_state_mask = s_state;
+                s_state_until = now + P2D_UART_STATE_MS;
+                s_state_n = -1;
+            }
+            continue;
+        }
+        if (c == 0x1e) {
+            s_state_n = 0;
+            s_state = 0;
+            continue;
+        }
         if (s_esc == 1) {
             s_esc = c == '[' ? 2 : 0;
             continue;
@@ -91,6 +120,10 @@ uint16_t PicoInput::uartButtons() {
     uint16_t buttons = quit;
     for (int i = 0; i < 10; i++) {
         if ((int32_t) (s_until[i] - now) > 0) buttons |= s_buttons[i];
+    }
+    if ((int32_t) (s_state_until - now) > 0) {
+        for (int i = 0; i < 10; i++) if (s_state_mask & (1u << i)) buttons |= s_buttons[i];
+        if (s_state_mask & (1u << 10)) buttons |= QUIT;
     }
     return buttons;
 }

@@ -10,6 +10,7 @@ its UI and the emulator front-ends are written against it, and run unchanged on 
 - [Storage and flash layout](#storage-and-flash-layout)
 - [Hardware and pins](#hardware-and-pins)
 - [Build options](#build-options)
+- [Debug console and keyboard](#debug-console-and-keyboard)
 - [Source layout](#source-layout)
 
 ## Features
@@ -166,6 +167,25 @@ The pico-sdk is fetched by CMake when `PICO_SDK_PATH` is not set. Release builds
 `target_set_pico2d_stuff(target [linker_script])` sets up a Pico executable: linker script (the default
 one, or a custom one, e.g. to link a program at another flash offset as RetroPico does), uf2 output,
 PSRAM `malloc` wrapping.
+
+## Debug console and keyboard
+
+With stdio on USB or a UART (`PICO_DEBUG_USB` / `PICO_DEBUG_UART`), the device reads keys from its
+console as well as from the GPIO buttons:
+
+- **A plain terminal** (`tio /dev/ttyACM0`): 1 / 2 = B1 / B2, 4 = SELECT, 5 = START, arrows = d-pad,
+  + / - = volume, q = QUIT. A terminal only sends characters, so a key counts as held while its key
+  repeat goes on (a tap is a short press).
+- **[`tools/pico_debug.py`](tools/pico_debug.py)** `[/dev/ttyACM0]`: a window that shows the device's
+  log (no terminal needed), reconnects by itself when the device reboots, and sends the keyboard with
+  real presses and releases (holds and combos are exact). It lists the keys: arrows, X / Z (B1 / B2),
+  Enter (START), Backspace (SELECT), + / -, Q, as well as the terminal keys above. Needs Tkinter
+  (`sudo apt install python3-tk`); close `tio` first, only one program can use the port.
+
+The script sends RS (0x1e) + 4 letters 'a'-'p' (a mask of the buttons held, 4 bits per letter), on
+every change and every 100 ms while held; the device lets go of it 300 ms after the last one. Keys
+still held when the device reboots (seen as a disconnect on USB, or its boot lines on a probe's UART)
+are ignored until released.
 
 ## Source layout
 
