@@ -27,6 +27,9 @@
 #ifndef P2D_RP2350_SYS_KHZ
 #define P2D_RP2350_SYS_KHZ 360000
 #endif
+
+// run-time clock choice (see the overclock code below): weak, an application overrides it
+extern "C" uint32_t __attribute__((weak)) p2d_sys_khz() { return 0; }
 static void __no_inline_not_in_flash_func(flash_set_timing_for)(uint32_t sys_khz) {
     uint32_t div = (sys_khz + 133000 - 1) / 133000;
     if (div < 2) div = 2;
@@ -74,36 +77,35 @@ PicoPlatform::PicoPlatform(const Display::Settings &displaySettings) : Platform(
 
     // overclock
 #if defined(PICO_RP2350)
-#if defined(GPIO_PIN_PSRAM_CS)
-#if P2D_RP2350_SYS_KHZ > 360000
+    // the application may pick the clock at run time (a settings menu): p2d_sys_khz(), 0 = the
+    // default. LEFT held at power-on ignores it (safe mode, after choosing a clock the board can't run).
+    uint32_t sys_khz = P2D_RP2350_SYS_KHZ;
+    {
+        const uint32_t want = p_input->getRawButtons() & Input::Button::LEFT ? 0 : p2d_sys_khz();
+        uint vco, d1, d2;
+        if (want >= 125000 && want <= 420000 && check_sys_clock_khz(want, &vco, &d1, &d2)) sys_khz = want;
+    }
+    if (sys_khz > 360000) {
         vreg_disable_voltage_limit();
         vreg_set_voltage(VREG_VOLTAGE_1_50);
-#else
+    } else {
         vreg_set_voltage(VREG_VOLTAGE_1_30);
-#endif
+    }
     busy_wait_at_least_cycles((SYS_CLK_VREG_VOLTAGE_AUTO_ADJUST_DELAY_US * static_cast<uint64_t>(XOSC_HZ)) / 1000000);
-
+#if defined(GPIO_PIN_PSRAM_CS)
     // need to increase the qmi divider before upping sysclk to ensure we keep the output sck w/in legal bounds
-    psram_reinit_timing_custom(P2D_RP2350_SYS_KHZ * 1000u);
+    psram_reinit_timing_custom(sys_khz * 1000u);
 
     // per datasheet, need to do a dummy access and memory barrier before it takes effect
     volatile uint8_t *x = &__psram_start__;
     *x ^= 0xff;
     *x ^= 0xff;
     asm volatile("" ::: "memory");
-
-    // set actual clock
-    flash_set_timing_for(P2D_RP2350_SYS_KHZ);
-    set_sys_clock_khz(P2D_RP2350_SYS_KHZ, true);
-    sleep_ms(10);
-#else
-    vreg_set_voltage(VREG_VOLTAGE_1_30);
-    busy_wait_at_least_cycles((SYS_CLK_VREG_VOLTAGE_AUTO_ADJUST_DELAY_US * static_cast<uint64_t>(XOSC_HZ)) / 1000000);
-    // set actual clock
-    flash_set_timing_for(P2D_RP2350_SYS_KHZ);
-    set_sys_clock_khz(P2D_RP2350_SYS_KHZ, true);
-    sleep_ms(10);
 #endif
+    // set actual clock
+    flash_set_timing_for(sys_khz);
+    set_sys_clock_khz(sys_khz, true);
+    sleep_ms(10);
 #else
     // TODO
     vreg_set_voltage(VREG_VOLTAGE_1_20);     // 280 MHz

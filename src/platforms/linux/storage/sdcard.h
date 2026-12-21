@@ -18,6 +18,12 @@ namespace p2d {
 
     int32_t io_sdcard_write(uint32_t sector, uint32_t offset, const uint8_t *buffer, uint32_t size_bytes);
 
+    float io_sdcard_set_clock(float mhz);
+
+    void io_sdcard_set_max_mhz(float mhz);
+
+    uint32_t io_sdcard_crc_errors();
+
     void io_sdcard_exit();
 }
 

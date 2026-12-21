@@ -40,6 +40,10 @@ extern size_t __psram_size;
 
 void *pmalloc(size_t size);
 
+/* SRAM only, ignoring the reserve malloc() keeps (it then goes to PSRAM): for memory an emulator
+ * hits all the time. NULL if SRAM is short; free() releases it. */
+void *smalloc(size_t size);
+
 void *pcalloc(size_t count, size_t size);
 
 void psram_reinit_timing();

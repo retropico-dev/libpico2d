@@ -7,7 +7,13 @@
 
 namespace p2d {
     bool io_sdcard_init(float spiMhz = 25.0f); // TODO: bump speed on real hardware
+    // set the SD clock (after io_sdcard_init, capped by the max below); returns the clock used, in MHz
     float io_sdcard_set_clock(float mhz);
+
+    // SD clock cap (0: none), and CRC errors seen so far (each one retried): for a speed test
+    void io_sdcard_set_max_mhz(float mhz);
+
+    uint32_t io_sdcard_crc_errors();
 
     uint64_t io_sdcard_get_size();
 

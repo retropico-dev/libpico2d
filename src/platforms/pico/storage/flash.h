@@ -47,6 +47,11 @@ namespace p2d {
     // writes (saves, FatFs "flash:" device) call them around erase/program, as XIP is unavailable
     void io_flash_set_core1_pause(void (*pause)(), void (*resume)());
 
+    // call the registered core 1 pause / resume (an in-game menu drawing over the picture)
+    void io_flash_core1_pause();
+
+    void io_flash_core1_resume();
+
     void io_flash_exit();
 }
 

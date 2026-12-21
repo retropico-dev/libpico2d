@@ -63,6 +63,12 @@ int32_t p2d::io_sdcard_write(uint32_t sector, uint32_t offset, const uint8_t *bu
     return (int32_t) written;
 }
 
+float p2d::io_sdcard_set_clock(float mhz) { return mhz; }
+
+void p2d::io_sdcard_set_max_mhz(float) {}
+
+uint32_t p2d::io_sdcard_crc_errors() { return 0; }
+
 void p2d::io_sdcard_exit() {
     if (fh) fclose(fh);
 }

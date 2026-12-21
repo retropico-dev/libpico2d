@@ -65,6 +65,16 @@ void p2d::io_flash_set_core1_pause(void (*pause)(), void (*resume)()) {
     s_core1_resume = resume;
 }
 
+// the application's core 1 (registered above) stopped, every queued line sent, then restarted:
+// for drawing over a running core (an in-game menu)
+void p2d::io_flash_core1_pause() {
+    if (s_core1_pause) s_core1_pause();
+}
+
+void p2d::io_flash_core1_resume() {
+    if (s_core1_resume) s_core1_resume();
+}
+
 // erase [erase_offset, erase_offset + erase_size) then program size bytes at program_offset
 // (absolute flash offsets; erase_size may be 0, buffer may be null)
 static void flash_mutate(uint32_t erase_offset, uint32_t erase_size,

@@ -24,15 +24,18 @@ namespace p2d {
 
         Widget() = default;
 
+        // (the bounds too: drawing places children from them, a zero size drew them empty)
         Widget(const Utility::Vec2i &pos, const Utility::Vec2i &size) {
             m_position = pos;
             m_size = size;
+            m_bounds = {pos.x, pos.y, size.x, size.y};
             m_color = Display::Color::Black;
         }
 
         explicit Widget(const Utility::Vec4i &bounds) {
             m_position = {bounds.x, bounds.y};
             m_size = {bounds.w, bounds.h};
+            m_bounds = bounds;
             m_color = Display::Color::Black;
         }
 

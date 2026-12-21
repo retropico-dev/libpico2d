@@ -190,6 +190,25 @@ static uint16_t crc16(const uint8_t *data, int len) {
 
 static uint32_t s_sd_div = 1;   // current PIO clock divider (3 cycles per bit)
 static uint32_t s_crc_errors = 0;
+
+uint32_t p2d::io_sdcard_crc_errors() { return s_crc_errors; }
+
+// SD clock cap in MHz (0: none): PICO2D_SD_MAX_MHZ (CMake), or the application's p2d_sd_max_mhz()
+// (weak: a settings menu), or io_sdcard_set_max_mhz() (a speed test)
+#ifndef P2D_SD_MAX_MHZ
+#define P2D_SD_MAX_MHZ 0
+#endif
+extern "C" float __attribute__((weak)) p2d_sd_max_mhz() { return 0; }
+static float s_sd_max_mhz = -1;
+static float sd_max_mhz() {
+    if (s_sd_max_mhz < 0) {
+        const float app = p2d_sd_max_mhz();
+        s_sd_max_mhz = app > 0 ? app : (float) P2D_SD_MAX_MHZ;
+    }
+    return s_sd_max_mhz;
+}
+
+void p2d::io_sdcard_set_max_mhz(float mhz) { s_sd_max_mhz = mhz > 0 ? mhz : 0; }
 static uint8_t s_last_r1 = 0;      // diagnostics: the card's last answer to a read command
 static bool s_last_timeout = false; // diagnostics: no data start token   // blocks read again after a CRC mismatch
 
@@ -340,9 +359,7 @@ static uint8_t sd_command_write_block(uint8_t cmd, uint32_t addr, const uint8_t 
 
 // set the SD clock (after io_sdcard_init); returns the clock really used, in MHz
 float p2d::io_sdcard_set_clock(float mhz) {
-#if defined(P2D_SD_MAX_MHZ) && P2D_SD_MAX_MHZ > 0
-    if (mhz > P2D_SD_MAX_MHZ) mhz = P2D_SD_MAX_MHZ;
-#endif
+    if (sd_max_mhz() > 0 && mhz > sd_max_mhz()) mhz = sd_max_mhz();
     const uint32_t sys_hz = clock_get_hz(clk_sys);
     const auto bit_hz = (uint32_t) (mhz * 1000000.0f);
     uint32_t div = (sys_hz + 3 * bit_hz - 1) / (3 * bit_hz);
@@ -505,18 +522,12 @@ bool p2d::io_sdcard_init(float spiMhz) {
     // timing changes in that mode)
     float target_mhz = spiMhz;
     uint8_t switch_res[64];
-#if defined(P2D_SD_MAX_MHZ) && P2D_SD_MAX_MHZ > 0
-    const bool try_hs = P2D_SD_MAX_MHZ > spiMhz;
-#else
-    const bool try_hs = true;
-#endif
+    const bool try_hs = sd_max_mhz() <= 0 || sd_max_mhz() > spiMhz;
     if (try_hs && sd_command_read_block(6, 0x80FFFFF1, switch_res) == 0) { // SWITCH
         if ((switch_res[16] & 0xF) == 1)
             target_mhz *= 2; // successful switch, double speed
     }
-#if defined(P2D_SD_MAX_MHZ) && P2D_SD_MAX_MHZ > 0
-    if (target_mhz > P2D_SD_MAX_MHZ) target_mhz = P2D_SD_MAX_MHZ; // PICO2D_SD_MAX_MHZ (CMake)
-#endif
+    if (sd_max_mhz() > 0 && target_mhz > sd_max_mhz()) target_mhz = sd_max_mhz(); // cap (see sd_max_mhz)
 
     // whole divider (an even clock), rounded up so the card is never clocked faster than asked;
     // 3 PIO cycles per bit (spi.pio)

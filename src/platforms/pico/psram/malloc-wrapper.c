@@ -68,6 +68,13 @@ void *pmalloc(size_t size) {
     return rc;
 }
 
+void *smalloc(size_t size) {
+    const uint32_t save = heap_lock();
+    void *rc = __real_malloc(size);
+    heap_unlock(save);
+    return rc;
+}
+
 void *pcalloc(size_t count, size_t size) {
     const uint32_t save = heap_lock();
     void *rc = __psram_calloc(count, size);
