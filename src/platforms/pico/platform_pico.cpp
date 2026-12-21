@@ -22,7 +22,11 @@
 // RP2350 sys clock: 384 MHz = 12 MHz crystal * 128 (VCO 1536 MHz) / 4 / 1, exact; the flash runs at
 // 384 / 3 = 128 MHz. (399 MHz was exact too, but with its VCO at 1596 of 1600 MHz and the flash at
 // 133 MHz, both at their limit.)
+// PICO2D_RP2350_SYS_KHZ (CMake), with or without PSRAM. Must be a clock set_sys_clock_khz() can make
+// exactly (e.g. 384000, 360000, 300000, 252000).
+#ifndef P2D_RP2350_SYS_KHZ
 #define P2D_RP2350_SYS_KHZ 384000
+#endif
 static void __no_inline_not_in_flash_func(flash_set_timing_for)(uint32_t sys_khz) {
     uint32_t div = (sys_khz + 133000 - 1) / 133000;
     if (div < 2) div = 2;
@@ -71,15 +75,16 @@ PicoPlatform::PicoPlatform(const Display::Settings &displaySettings) : Platform(
     // overclock
 #if defined(PICO_RP2350)
 #if defined(GPIO_PIN_PSRAM_CS)
-    // https://github.com/earlephilhower/arduino-pico/blob/master/cores/rp2040/main.cpp
-    vreg_set_voltage(VREG_VOLTAGE_1_30);
+#if P2D_RP2350_SYS_KHZ > 360000
+        vreg_disable_voltage_limit();
+        vreg_set_voltage(VREG_VOLTAGE_1_50);
+#else
+        vreg_set_voltage(VREG_VOLTAGE_1_30);
+#endif
     busy_wait_at_least_cycles((SYS_CLK_VREG_VOLTAGE_AUTO_ADJUST_DELAY_US * static_cast<uint64_t>(XOSC_HZ)) / 1000000);
 
-    constexpr uint8_t clockDiv = ((333000 * 1000) + 109000000 - 1) / 109000000;
-    printf("psram_reinit_timing_custom: clock divider = %i\r\n", clockDiv);
-
     // need to increase the qmi divider before upping sysclk to ensure we keep the output sck w/in legal bounds
-    psram_reinit_timing_custom(333000 * 1000);
+    psram_reinit_timing_custom(P2D_RP2350_SYS_KHZ * 1000u);
 
     // per datasheet, need to do a dummy access and memory barrier before it takes effect
     volatile uint8_t *x = &__psram_start__;
@@ -88,8 +93,8 @@ PicoPlatform::PicoPlatform(const Display::Settings &displaySettings) : Platform(
     asm volatile("" ::: "memory");
 
     // set actual clock
-    flash_set_timing_for(333000);
-    set_sys_clock_khz(333000, true);
+    flash_set_timing_for(P2D_RP2350_SYS_KHZ);
+    set_sys_clock_khz(P2D_RP2350_SYS_KHZ, true);
     sleep_ms(10);
 #else
     vreg_set_voltage(VREG_VOLTAGE_1_30);
