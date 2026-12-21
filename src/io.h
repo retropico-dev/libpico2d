@@ -185,6 +185,13 @@ namespace p2d {
         static bool directoryExists(const std::string &path);
 
         // length: copy only the first length bytes of src (0: all of it)
+        // a file about to be written to flash: data made contiguous (memory mapped later), and its
+        // flash erased up front, in 64 KB blocks (writes then only program). Progress: 0-30 %.
+        // Call flashWriteDone() once the data is written.
+        static bool prepareFlashFile(const File &dst, uint32_t size, const CopyProgressCallback &callback);
+
+        static void flashWriteDone();
+
         static bool copy(const File &src, const File &dst,
                          const CopyProgressCallback &callback = nullptr, uint32_t length = 0);
 

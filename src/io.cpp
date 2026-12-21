@@ -8,6 +8,16 @@
 #include "ff.h"
 #include "diskio.h"
 #include "io.h"
+#ifdef LINUX
+#include <chrono>
+static uint64_t now_us() {
+    return (uint64_t) std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+#else
+#include "pico/time.h"
+static uint64_t now_us() { return time_us_64(); }
+#endif
 
 
 #ifndef FLASH_SECTOR_SIZE
@@ -178,6 +188,12 @@ bool Io::format(const Io::Device &device) {
     return true;
 }
 
+static LBA_t clst2sect(FATFS *fs, DWORD clst) {
+    clst -= 2;
+    if (clst >= fs->n_fatent - 2) return 0;
+    return fs->database + (LBA_t) fs->csize * clst;
+}
+
 bool Io::copy(const File &src, const File &dst, const CopyProgressCallback &callback, const uint32_t length) {
     int32_t read;
     int32_t offset = 0;
@@ -192,26 +208,29 @@ bool Io::copy(const File &src, const File &dst, const CopyProgressCallback &call
         return false;
     }
 
-    // use a contiguous region for flash for later raw access
-    if (Utility::startWith(dst.getPath(), "flash:")) {
-        if (const auto r =
-                f_expand(static_cast<FIL *>(dst.getHandler()), length && length < src.getLength() ? length : src.getLength(), 0); r != FR_OK) {
-            printf("Io::copy: ERROR: could not put file in contiguous data area in flash (FRESULT: %i)\r\n", r);
-            return false;
-        }
-    }
-
     const uint32_t srcSize = length && length < src.getLength() ? length : src.getLength();
-    const auto read_buffer = static_cast<char *>(malloc(FLASH_SECTOR_SIZE));
+    const bool toFlash = Utility::startWith(dst.getPath(), "flash:");
+    const uint64_t t0 = now_us();
+    if (toFlash && !prepareFlashFile(dst, srcSize, callback)) return false;
+    const uint64_t t1 = now_us();
+
+    // big chunks: multi-block sd card reads, fewer flash calls (4 KB when memory is short)
+    uint32_t chunk = 0x8000;
+    auto read_buffer = static_cast<char *>(malloc(chunk));
+    if (!read_buffer) read_buffer = static_cast<char *>(malloc(chunk = FLASH_SECTOR_SIZE));
     if (!read_buffer) {
         printf("Io::copy: out of memory\r\n");
+        if (toFlash) flashWriteDone();
         return false;
     }
 
     bool ok = true;
-    while ((uint32_t) offset < srcSize &&
-           (read = src.read(offset, srcSize - offset < FLASH_SECTOR_SIZE ? srcSize - offset : FLASH_SECTOR_SIZE,
-                            read_buffer)) > 0) {
+    uint64_t t_read = 0;
+    while ((uint32_t) offset < srcSize) {
+        const uint64_t tr = now_us();
+        read = src.read(offset, srcSize - offset < chunk ? srcSize - offset : chunk, read_buffer);
+        t_read += now_us() - tr;
+        if (read <= 0) break;
         const int32_t written = dst.write(offset, read, read_buffer);
         if (written != read) {
             // write error or device full: stop (adding -1 to the offset used to loop/corrupt)
@@ -222,11 +241,11 @@ bool Io::copy(const File &src, const File &dst, const CopyProgressCallback &call
         }
         offset += written;
         if (callback && offset > 0) {
-            const auto progress = static_cast<uint8_t>(
-                static_cast<float>(offset) / static_cast<float>(srcSize) * 100.0f);
-            callback(progress);
+            const float done = static_cast<float>(offset) / static_cast<float>(srcSize);
+            callback(static_cast<uint8_t>(toFlash ? 30.0f + done * 70.0f : done * 100.0f));
         }
     }
+    if (toFlash) flashWriteDone();
     if (read < 0) {
         printf("Io::copy: read failed at offset %li\r\n", (long) offset);
         ok = false;
@@ -238,8 +257,39 @@ bool Io::copy(const File &src, const File &dst, const CopyProgressCallback &call
         ok = false;
     }
 
-    if (ok) printf("Io::copy: copied %li bytes\r\n", (long) offset);
+    if (ok) {
+        const uint64_t t2 = now_us();
+        const float total = (float) (t2 - t0) / 1e6f;
+        printf("Io::copy: copied %li bytes in %.1f s (%.0f KB/s): erase %.1f s, sd read %.1f s, flash write %.1f s\r\n",
+               (long) offset, (double) total, total > 0 ? (double) ((float) offset / 1024.0f / total) : 0.0,
+               (double) ((float) (t1 - t0) / 1e6f), (double) ((float) t_read / 1e6f),
+               (double) ((float) (t2 - t1 - t_read) / 1e6f));
+    }
     return ok;
+}
+
+bool Io::prepareFlashFile(const File &dst, const uint32_t size, const CopyProgressCallback &callback) {
+    auto *fp = static_cast<FIL *>(dst.getHandler());
+    if (const auto r = f_expand(fp, size, 0); r != FR_OK) {
+        printf("Io: ERROR: could not put file in contiguous data area in flash (FRESULT: %i)\r\n", r);
+        return false;
+    }
+    // f_expand (prepare only) leaves the area's first cluster as the next one to allocate
+    FATFS *fs = fp->obj.fs;
+    const DWORD first = fs->last_clst + 1;
+    const uint32_t clusterBytes = (uint32_t) fs->csize * FLASH_SECTOR_SIZE;
+    const uint32_t clusters = (size + clusterBytes - 1) / clusterBytes;
+    if (clusters && first >= 2 && first + clusters <= fs->n_fatent) {
+        io_flash_pre_erase((uint32_t) clst2sect(fs, first), clusters * fs->csize,
+                           [&](const uint32_t done, const uint32_t total) {
+                               if (callback) callback(static_cast<uint8_t>((uint64_t) done * 30 / total));
+                           });
+    }
+    return true;
+}
+
+void Io::flashWriteDone() {
+    io_flash_pre_erase_end();
 }
 
 bool Io::copy(const std::string &src, const std::string &dst, const CopyProgressCallback &callback,
@@ -347,11 +397,6 @@ Io::ListBuffer in_ram(Io::getBufferedList)(const std::string &path, uint32_t fla
 ///
 /// Io::File functions
 ///
-static LBA_t clst2sect(FATFS *fs, DWORD clst) {
-    clst -= 2;
-    if (clst >= fs->n_fatent - 2) return 0;
-    return fs->database + (LBA_t) fs->csize * clst;
-}
 
 bool Io::File::open(const uint8_t *b, uint32_t b_len) {
     close();

@@ -79,10 +79,59 @@ static void flash_mutate(uint32_t erase_offset, uint32_t erase_size,
     p2d_display_resume();
 }
 
+// pre-erased range (absolute flash offsets): erased and not written since
+static uint32_t s_pre_start, s_pre_end;
+
+static bool flash_blank(uint32_t offset, uint32_t size) {
+    const auto *p = reinterpret_cast<const volatile uint32_t *>(XIP_NOCACHE_NOALLOC_BASE + offset);
+    for (uint32_t i = 0; i < size / 4; i++) if (p[i] != 0xffffffffu) return false;
+    return true;
+}
+
+void p2d::io_flash_pre_erase(uint32_t sector, uint32_t count,
+                             const std::function<void(uint32_t, uint32_t)> &progress) {
+    constexpr uint32_t BLOCK = 0x10000;
+    const uint32_t start = flash_offset + sector * FLASH_SECTOR_SIZE, end = start + count * FLASH_SECTOR_SIZE;
+    s_pre_start = s_pre_end = 0;
+    uint32_t blocks = 0, sectors = 0, last = 0;
+    for (uint32_t a = start; a < end;) {
+        // a whole 64 KB block inside the range: one block erase; the ends: 4 KB sectors
+        const uint32_t len = !(a & (BLOCK - 1)) && end - a >= BLOCK ? BLOCK : FLASH_SECTOR_SIZE;
+        if (!flash_blank(a, len)) {
+            flash_mutate(a, len, 0, nullptr, 0);
+            if (len == BLOCK) blocks++;
+            else sectors++;
+        }
+        a += len;
+        if (progress && (a - last >= 0x40000 || a >= end)) {
+            progress(a - start, end - start);
+            last = a;
+        }
+    }
+    printf("io_flash_pre_erase: %lu KB: %lu blocks of 64 KB and %lu sectors of 4 KB erased (the rest was blank)\r\n",
+           (unsigned long) ((end - start) >> 10), (unsigned long) blocks, (unsigned long) sectors);
+    s_pre_start = start;
+    s_pre_end = end;
+}
+
+void p2d::io_flash_pre_erase_end() {
+    s_pre_start = s_pre_end = 0;
+}
+
 int32_t p2d::io_flash_write(uint32_t sector, uint32_t offset, const uint8_t *buffer, uint32_t size_bytes) {
+    const uint32_t start = flash_offset + sector * FLASH_SECTOR_SIZE + offset;
+    if (s_pre_end && start + size_bytes > s_pre_start && start < s_pre_end) {
+        if (start >= s_pre_start && start + size_bytes <= s_pre_end) {
+            // still erased (the range is only written forwards): program only
+            flash_mutate(0, 0, start, buffer, size_bytes);
+            s_pre_start = start + size_bytes;
+            return (int32_t) size_bytes;
+        }
+        // written over again, or across the range's end: what it covers is no longer blank
+        s_pre_start = start + size_bytes < s_pre_end ? start + size_bytes : s_pre_end;
+    }
     // every flash sector starting inside the written range is erased first (a write at a non-zero
     // offset keeps its first, partially written sector as is: the caller erased it)
-    const uint32_t start = flash_offset + sector * FLASH_SECTOR_SIZE + offset;
     const uint32_t erase_start = (start + FLASH_SECTOR_SIZE - 1) & ~(FLASH_SECTOR_SIZE - 1);
     const uint32_t erase_end = (start + size_bytes + FLASH_SECTOR_SIZE - 1) & ~(FLASH_SECTOR_SIZE - 1);
     flash_mutate(erase_start, erase_end > erase_start ? erase_end - erase_start : 0,

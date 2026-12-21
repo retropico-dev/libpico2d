@@ -55,6 +55,14 @@ int32_t p2d::io_flash_read(uint32_t sector, uint32_t offset, void *buffer, uint3
     return (int32_t) size_bytes;
 }
 
+// no erase on a file: only the progress
+void p2d::io_flash_pre_erase(uint32_t sector, uint32_t count,
+                             const std::function<void(uint32_t, uint32_t)> &progress) {
+    if (progress) progress(count * BLOCK_SIZE, count * BLOCK_SIZE);
+}
+
+void p2d::io_flash_pre_erase_end() {}
+
 int32_t p2d::io_flash_write(uint32_t sector, uint32_t offset, const uint8_t *buffer, uint32_t size_bytes) {
     fseek(fh, FLASH_TARGET_OFFSET_FATFS + sector * BLOCK_SIZE, SEEK_SET);
     size_t written = fwrite(buffer, BLOCK_SIZE, size_bytes / BLOCK_SIZE, fh) * BLOCK_SIZE;

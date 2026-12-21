@@ -5,6 +5,7 @@
 #ifndef PICO2D_SKELETON_FLASH_H
 #define PICO2D_SKELETON_FLASH_H
 
+#include <functional>
 #include <cstdio>
 #include <string>
 #include <hardware/flash.h>
@@ -24,6 +25,15 @@ namespace p2d {
     int32_t io_flash_read_sector(uint32_t offset, void *buffer);
 
     int32_t io_flash_write(uint32_t sector, uint32_t offset, const uint8_t *buffer, uint32_t size_bytes);
+
+    // Big sequential writes (a rom copied to flash:): erases count filesystem sectors from sector
+    // up front, 64 KB blocks where they fit (far faster than 4 KB sectors), skipping what is
+    // already blank. Writes then going forward through that range are only programmed, until
+    // io_flash_pre_erase_end(). progress(done, total) in bytes, may be empty.
+    void io_flash_pre_erase(uint32_t sector, uint32_t count,
+                            const std::function<void(uint32_t, uint32_t)> &progress);
+
+    void io_flash_pre_erase_end();
 
     // write a sector (4096 bytes) anywhere in flash
     void io_flash_write_sector(uint32_t offset, const uint8_t *buffer);
