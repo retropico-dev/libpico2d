@@ -17,15 +17,15 @@
 #include <hardware/sync.h>
 
 // Flash (QMI window 0) clock = sys clock / divider: raise the divider *before* raising the sys
-// clock so the flash stays within ~133 MHz (the boot divider would give 192 MHz at 384 MHz).
+// clock so the flash stays within ~133 MHz (the boot divider would give 180 MHz at 360 MHz).
 //
-// RP2350 sys clock: 384 MHz = 12 MHz crystal * 128 (VCO 1536 MHz) / 4 / 1, exact; the flash runs at
-// 384 / 3 = 128 MHz. (399 MHz was exact too, but with its VCO at 1596 of 1600 MHz and the flash at
-// 133 MHz, both at their limit.)
+// RP2350 sys clock: 360 MHz by default (exact from the 12 MHz crystal); the flash runs at
+// 360 / 3 = 120 MHz. 384 MHz is exact too (flash at 128 MHz) but crashed randomly on test boards,
+// even at 1.50 V.
 // PICO2D_RP2350_SYS_KHZ (CMake), with or without PSRAM. Must be a clock set_sys_clock_khz() can make
 // exactly (e.g. 384000, 360000, 300000, 252000).
 #ifndef P2D_RP2350_SYS_KHZ
-#define P2D_RP2350_SYS_KHZ 384000
+#define P2D_RP2350_SYS_KHZ 360000
 #endif
 static void __no_inline_not_in_flash_func(flash_set_timing_for)(uint32_t sys_khz) {
     uint32_t div = (sys_khz + 133000 - 1) / 133000;

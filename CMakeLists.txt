@@ -19,9 +19,9 @@ set(PICO_DISPLAY_ROTATION "0" CACHE STRING "Pico display rotation (0, 90, 180, 2
 message(STATUS "pico2d display: ${PICO_DISPLAY_WIDTH}x${PICO_DISPLAY_HEIGHT}, rotation ${PICO_DISPLAY_ROTATION}")
 # internal flash layout: the program(s), a raw area at PICO2D_FLASH_OFFSET_CACHE (free for the
 # application, may be empty), then the "flash:" FatFs from PICO2D_FLASH_OFFSET_FATFS to the end
-# RP2350 system clock (kHz), with or without PSRAM: 384 MHz by default (exact from the 12 MHz crystal;
-# flash at 128 MHz, PSRAM divider computed for it)
-set(PICO2D_RP2350_SYS_KHZ "384000" CACHE STRING "RP2350 system clock in kHz (default 384000)")
+# RP2350 system clock (kHz), with or without PSRAM: 360 MHz by default (exact from the 12 MHz crystal;
+# flash at 120 MHz, PSRAM divider computed for it)
+set(PICO2D_RP2350_SYS_KHZ "360000" CACHE STRING "RP2350 system clock in kHz (default 360000)")
 set(PICO2D_FLASH_OFFSET_CACHE "0x500000" CACHE STRING "Flash offset of the raw cache area (default 5 MB)")
 set(PICO2D_FLASH_OFFSET_FATFS "0x600000" CACHE STRING "Flash offset of the flash: FatFs, up to the end of the flash (default 6 MB)")
 

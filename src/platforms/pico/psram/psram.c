@@ -217,6 +217,13 @@ static void __no_inline_not_in_flash_func(set_psram_timing)(uint32_t sysHz) {
 
     volatile uint8_t minDeselect = (SFE_PSRAM_MIN_DESELECT_FS + fsPerCycle - 1) / fsPerCycle;
 
+    // read sampling delay, in half system cycles: the PSRAM answers a fixed time after the clock edge,
+    // so the delay must grow with the system clock (a fixed 1 reads too early above ~360 MHz).
+    // Same rule as MicroPython's RP2350 PSRAM driver: one PSRAM clock period, +1 above 100 MHz.
+    uint8_t rxDelay = clockDivider;
+    if (sysHz / clockDivider > 100000000) rxDelay++;
+    if (rxDelay > 7) rxDelay = 7; // 3-bit field
+
     // printf("Max Select: %d, Min Deselect: %d, clock divider: %d\n", maxSelect, minDeselect, clockDivider);
 
     // set flash timmings too...
@@ -224,7 +231,7 @@ static void __no_inline_not_in_flash_func(set_psram_timing)(uint32_t sysHz) {
 
     qmi_hw->m[1].timing = QMI_M1_TIMING_PAGEBREAK_VALUE_1024 << QMI_M1_TIMING_PAGEBREAK_LSB | // Break between pages.
                           3 << QMI_M1_TIMING_SELECT_HOLD_LSB | // Delay releasing CS for 3 extra system cycles.
-                          1 << QMI_M1_TIMING_COOLDOWN_LSB | 1 << QMI_M1_TIMING_RXDELAY_LSB |
+                          1 << QMI_M1_TIMING_COOLDOWN_LSB | rxDelay << QMI_M1_TIMING_RXDELAY_LSB |
                           maxSelect << QMI_M1_TIMING_MAX_SELECT_LSB | minDeselect << QMI_M1_TIMING_MIN_DESELECT_LSB |
                           clockDivider << QMI_M1_TIMING_CLKDIV_LSB;
 
@@ -359,17 +366,24 @@ static bool __psram_heap_init() {
     return true;
 }
 
+// bytes in use, kept up to date by the allocation functions (callers hold the heap lock, see
+// malloc-wrapper.c), so the stats don't have to walk the heap
+static size_t _psram_used = 0;
+
 void *__psram_malloc(size_t size) {
     if (!__psram_heap_init() || !_mem_heap) {
         return NULL;
     }
-    return tlsf_malloc(_mem_heap, size);
+    void *ptr = tlsf_malloc(_mem_heap, size);
+    if (ptr) _psram_used += tlsf_block_size(ptr);
+    return ptr;
 }
 
 void __psram_free(void *ptr) {
     if (!__psram_heap_init() || !_mem_heap) {
         return;
     }
+    if (ptr) _psram_used -= tlsf_block_size(ptr);
     tlsf_free(_mem_heap, ptr);
 }
 
@@ -377,7 +391,14 @@ void *__psram_realloc(void *ptr, size_t size) {
     if (!__psram_heap_init() || !_mem_heap) {
         return NULL;
     }
-    return tlsf_realloc(_mem_heap, ptr, size);
+    const size_t old = ptr ? tlsf_block_size(ptr) : 0;
+    void *rc = tlsf_realloc(_mem_heap, ptr, size);
+    if (rc) {
+        _psram_used = _psram_used - old + tlsf_block_size(rc);
+    } else if (ptr && !size) {
+        _psram_used -= old; // freed
+    }
+    return rc;
 }
 
 void *__psram_calloc(size_t num, size_t size) {
@@ -387,7 +408,7 @@ void *__psram_calloc(size_t num, size_t size) {
     if (size && num > SIZE_MAX / size) {
         return NULL;
     }
-    void *ptr = tlsf_malloc(_mem_heap, num * size);
+    void *ptr = __psram_malloc(num * size);
     if (ptr) {
         bzero(ptr, num * size);
     }
@@ -413,38 +434,21 @@ size_t __psram_largest_free_block() {
     return max_free;
 }
 
-static bool memory_size_walker(void *ptr, size_t size, int used, void *user) {
-    *((size_t *) user) += size;
-    return true;
-}
 
 size_t __psram_total_space() {
     if (!__psram_heap_init() || !_mem_heap) {
         return 0;
     }
-    size_t total_size = 0;
-    if (_mem_psram_pool) {
-        tlsf_walk_pool(_mem_psram_pool, memory_size_walker, &total_size);
-    }
-    return total_size;
+    // the heap minus TLSF's own control structure and pool overhead (no heap walk)
+    return __psram_heap_size - tlsf_size(_mem_heap) - tlsf_pool_overhead();
 }
 
-static bool memory_used_walker(void *ptr, size_t size, int used, void *user) {
-    if (used) {
-        *((size_t *) user) += size;
-    }
-    return true;
-}
 
 size_t __psram_total_used() {
     if (!__psram_heap_init() || !_mem_heap) {
         return 0;
     }
-    size_t total_size = 0;
-    if (_mem_psram_pool) {
-        tlsf_walk_pool(_mem_psram_pool, memory_used_walker, &total_size);
-    }
-    return total_size;
+    return _psram_used;
 }
 
 #endif // RP2350_PSRAM_CS
