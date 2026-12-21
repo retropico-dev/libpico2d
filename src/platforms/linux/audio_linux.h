@@ -12,7 +12,7 @@ namespace p2d {
 
         ~LinuxAudio() override;
 
-        void setup(uint16_t rate, uint16_t samples, uint8_t channels = 2) override;
+        void setup(uint16_t rate, uint16_t samples, uint8_t channels = 2, uint8_t buffers = 4) override;
 
         void play(const void *data, int samples) override;
 

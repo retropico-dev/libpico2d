@@ -13,7 +13,8 @@ LinuxAudio::LinuxAudio() {
     }
 }
 
-void LinuxAudio::setup(uint16_t rate, uint16_t samples, uint8_t channels) {
+void LinuxAudio::setup(uint16_t rate, uint16_t samples, uint8_t channels, uint8_t buffers) {
+    (void) buffers;
     // call base class
     Audio::setup(rate, samples, channels);
 

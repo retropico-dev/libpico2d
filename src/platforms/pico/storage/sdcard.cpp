@@ -188,6 +188,7 @@ static uint16_t crc16(const uint8_t *data, int len) {
 #define P2D_SD_READ_RETRIES 8
 #endif
 
+static uint32_t s_sd_div = 1;   // current PIO clock divider (3 cycles per bit)
 static uint32_t s_crc_errors = 0;
 static uint8_t s_last_r1 = 0;      // diagnostics: the card's last answer to a read command
 static bool s_last_timeout = false; // diagnostics: no data start token   // blocks read again after a CRC mismatch
@@ -247,6 +248,18 @@ static uint8_t sd_command_read_block(uint8_t cmd, uint32_t addr, uint8_t *buffer
     return res;
 }
 
+// CMD12 after a multi block read: skip the stuff byte, take the answer, then wait for the card to be
+// free (busy after CMD12). Sent again if the card didn't take it (a damaged command keeps it sending).
+static void sd_stop_transmission() {
+    for (int i = 0; i < 3; i++) {
+        sd_write_command(12, 0, 1); // STOP_TRANSMISSION
+        spi_transfer_byte(0xFF);    // stuff byte
+        const uint8_t r = sd_read_response();
+        if (!(r & 0x80) && !(r & 0x08)) break;  // an answer, without a command CRC error
+    }
+    sd_wait_ready();
+}
+
 static uint8_t sd_command_read_block_multiple(uint8_t cmd, uint32_t addr, uint8_t *buffer, int count, uint32_t &read) {
     if (!sd_begin())
         return 0xFF;
@@ -263,7 +276,7 @@ static uint8_t sd_command_read_block_multiple(uint8_t cmd, uint32_t addr, uint8_
 
         while (count--) {
             if (!sd_read_block(buffer, len)) {
-                sd_write_command(12, 0, 1); // STOP_TRANSMISSION
+                sd_stop_transmission();
                 sd_end();
                 return 0xFF;
             }
@@ -272,10 +285,7 @@ static uint8_t sd_command_read_block_multiple(uint8_t cmd, uint32_t addr, uint8_
             buffer += len;
         }
 
-        // now CMD12 to end
-        sd_write_command(12, 0, 1); // STOP_TRANSMISSION
-        spi_transfer_byte(0xFF); // stuff byte
-        sd_read_response();
+        sd_stop_transmission();
     }
 
     sd_end();
@@ -339,6 +349,7 @@ float p2d::io_sdcard_set_clock(float mhz) {
     if (div < 1) div = 1;
     pio_sm_set_clkdiv_int_frac(sd_pio, sd_sm, (uint16_t) div, 0);
     pio_sm_restart(sd_pio, sd_sm);
+    s_sd_div = div;
     return (float) sys_hz / (3.0f * (float) div) / 1e6f;
 }
 
@@ -515,6 +526,7 @@ bool p2d::io_sdcard_init(float spiMhz) {
     if (div < 1) div = 1;
     pio_sm_set_clkdiv_int_frac(sd_pio, sd_sm, (uint16_t) div, 0);
     pio_sm_restart(sd_pio, sd_sm);
+    s_sd_div = div;
 
     printf("Io: detected %s card @ %.1f Mhz\r\n",
            is_v2 ? (is_hcs ? "SDHC" : "SDv2") : "SDv1", (double) sys_hz / (3.0 * div) / 1e6);
@@ -536,6 +548,19 @@ std::string p2d::io_sdcard_get_size_string() {
     return p2d::Utility::parseSize((uint64_t) card_size_blocks * 512);
 }
 
+// a block that keeps failing (marginal wiring at this speed): one clock step down, then try again,
+// down to ~12 MHz. Returns false when already that slow.
+static bool sd_slow_down(const char *what, uint32_t sector) {
+    const uint32_t sys_hz = clock_get_hz(clk_sys);
+    if (sys_hz / (3 * (s_sd_div + 1)) < 12000000) return false;
+    s_sd_div++;
+    pio_sm_set_clkdiv_int_frac(sd_pio, sd_sm, (uint16_t) s_sd_div, 0);
+    pio_sm_restart(sd_pio, sd_sm);
+    printf("Io: sdcard %s errors at sector %lu: clock lowered to %.1f Mhz\r\n", what, (unsigned long) sector,
+           (double) sys_hz / (3.0 * s_sd_div) / 1e6);
+    return true;
+}
+
 int32_t p2d::io_sdcard_read(uint32_t sector, uint32_t offset, void *buffer, uint32_t size_bytes) {
     const uint32_t blocks = size_bytes / 512;
     auto *buf = (uint8_t *) buffer;
@@ -552,7 +577,9 @@ int32_t p2d::io_sdcard_read(uint32_t sector, uint32_t offset, void *buffer, uint
             sd_command_read_block_multiple(18, addr, buf + done * 512, (int) (blocks - done), read);
         }
         done += read / 512;
-        if (done < blocks && ++retries > P2D_SD_READ_RETRIES) {
+        if (read) retries = 0;      // progress: the retries count failures in a row
+        if (done < blocks && ++retries > P2D_SD_READ_RETRIES && sd_slow_down("read", sector + done)) retries = 0;
+        if (done < blocks && retries > P2D_SD_READ_RETRIES) {
             printf("io_sdcard_read: sector %lu: read failed after %i retries (%lu crc errors so far, %s 0x%02X)\r\n",
                    (unsigned long) (sector + done), P2D_SD_READ_RETRIES, (unsigned long) s_crc_errors,
                    s_last_timeout ? "no data, last byte" : "answer", s_last_r1);
@@ -572,12 +599,12 @@ int32_t p2d::io_sdcard_write(uint32_t sector, uint32_t offset, const uint8_t *bu
     int32_t written = 0;
 
     // TODO: multi block writes
-    int retries = 0;
     while (blocks--) {
         // a block the card rejected (bad CRC) or a failed command: write it again, a few times
+        int retries = 0;
         bool ok;
         while (!(ok = sd_command_write_block(24, sector, buffer + written) == 0) // WRITE_SINGLE_BLOCK
-               && ++retries <= P2D_SD_READ_RETRIES) {
+               && (++retries <= P2D_SD_READ_RETRIES || (sd_slow_down("write", sector) && !(retries = 0)))) {
             s_crc_errors++;
         }
         if (!ok) {

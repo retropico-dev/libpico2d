@@ -10,9 +10,16 @@
 namespace p2d {
     class PicoAudio : public Audio {
     public:
-        void setup(uint16_t rate, uint16_t samples, uint8_t channels = 2) override;
+        void setup(uint16_t rate, uint16_t samples, uint8_t channels = 2, uint8_t buffers = 4) override;
 
         void play(const void *data, int samples) override;
+
+        int playSome(const void *data, int samples) override;
+
+    private:
+        int write(const void *data, int samples, bool block);
+
+    public:
 
     private:
         audio_i2s_config_t m_i2s_config{};

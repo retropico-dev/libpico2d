@@ -15,7 +15,7 @@ using namespace p2d;
 
 static uint32_t dummy_frame_start;
 
-void PicoAudio::setup(uint16_t rate, uint16_t samples, uint8_t channels) {
+void PicoAudio::setup(uint16_t rate, uint16_t samples, uint8_t channels, uint8_t buffers) {
 #if AUDIO_PIN_DATA < 0 || AUDIO_PIN_CLOCK < 0 || AUDIO_PIN_RESET < 0
     Audio::setup(rate, samples, channels);
     printf("PicoAudio::setup(DUMMY): rate: %i, samples: %i, channels: %i\r\n",
@@ -57,7 +57,7 @@ void PicoAudio::setup(uint16_t rate, uint16_t samples, uint8_t channels) {
             .pio_sm = audio_sm
     };
 
-    p_producer_pool = audio_new_producer_pool(&producer_format, 4, m_samples);
+    p_producer_pool = audio_new_producer_pool(&producer_format, buffers < 2 ? 2 : buffers, m_samples);
     const struct audio_format *output_format = audio_i2s_setup(&audio_format, &m_i2s_config);
     if (!output_format) {
         panic("PicoAudio::setup: audio_i2s_setup failed\n");
@@ -75,6 +75,20 @@ void PicoAudio::setup(uint16_t rate, uint16_t samples, uint8_t channels) {
 }
 
 void in_ram(PicoAudio::play)(const void *data, int samples) {
+    write(data, samples, true);
+}
+
+int in_ram(PicoAudio::playSome)(const void *data, int samples) {
+#if AUDIO_PIN_DATA < 0 || AUDIO_PIN_CLOCK < 0 || AUDIO_PIN_RESET < 0
+    (void) data;
+    return samples;         // no output: nothing to wait for (the caller paces itself)
+#else
+    return write(data, samples, false);
+#endif
+}
+
+int in_ram(PicoAudio::write)(const void *data, int samples, bool block) {
+    const int total = samples;
 #if AUDIO_PIN_DATA < 0 || AUDIO_PIN_CLOCK < 0 || AUDIO_PIN_RESET < 0
     // sync on audio
     const uint32_t frame_time = time_us_32() - dummy_frame_start;
@@ -87,13 +101,14 @@ void in_ram(PicoAudio::play)(const void *data, int samples) {
     //
     dummy_frame_start = time_us_32();
 #else
-    if (!p_producer_pool) return;
+    if (!p_producer_pool) return total;
 
     // the pool buffers hold m_samples frames: larger writes are split
     auto src = static_cast<const int16_t *>(data);
     while (samples > 0) {
         const int count = samples < m_samples ? samples : m_samples;
-        auto buffer = take_audio_buffer(p_producer_pool, true);
+        auto buffer = take_audio_buffer(p_producer_pool, block);
+        if (!buffer) return total - samples;    // no room now (non-blocking)
         auto dst = reinterpret_cast<int16_t *>(buffer->buffer->bytes);
         const uint32_t values = static_cast<uint32_t>(count) * m_channels;
         if (m_volume == 100) {
@@ -111,4 +126,5 @@ void in_ram(PicoAudio::play)(const void *data, int samples) {
         samples -= count;
     }
 #endif
+    return total;
 }
