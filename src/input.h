@@ -55,6 +55,10 @@ namespace p2d {
         Mapping *getMapping() { return m_mapping; };
 
     protected:
+        uint16_t filterOpposite(uint16_t buttons);
+
+        uint16_t m_held{0};         // buttons as pressed, before filterOpposite
+        uint16_t m_filtered{0};     // and after it
         Clock m_repeatClock{};
         uint16_t m_buttons{0};
         uint16_t m_raw_buttons{0};
