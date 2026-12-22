@@ -137,6 +137,7 @@ void st7789_init(uint8_t format, float spiClockMhz) {
     // tested working at 88.6 Mhz @ 266 Mhz clock (unsafe)
     auto sys_clock = (uint16_t) (clock_get_hz(clk_sys) / 1000000);
     auto clock_div = (float) sys_clock * (62.5f / spiClockMhz) / 125;
+    if (clock_div < 1.0f) clock_div = 1.0f;     // the PIO can't go faster than sys clock / 2
 
     uint offset = pio_add_program(pio, &st7789_raw_program);
     pio_sm_claim(pio, pio_sm);  // so that pio_claim_unused_sm() users (audio, ...) do not take it

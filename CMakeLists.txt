@@ -22,6 +22,8 @@ message(STATUS "pico2d display: ${PICO_DISPLAY_WIDTH}x${PICO_DISPLAY_HEIGHT}, ro
 # RP2350 system clock (kHz), with or without PSRAM: 360 MHz by default (exact from the 12 MHz crystal;
 # flash at 120 MHz, PSRAM divider computed for it)
 set(PICO2D_RP2350_SYS_KHZ "360000" CACHE STRING "RP2350 system clock in kHz (default 360000)")
+# LCD SPI clock (MHz), at most half the system clock; lower it if the picture is corrupted
+set(PICO2D_LCD_MHZ "90" CACHE STRING "LCD SPI clock in MHz (default 90)")
 # SD card clock cap in MHz (0: none, the card's speed: 24 MHz, or 40 MHz with high speed at 360 MHz). Reads
 # are CRC checked and retried, so a lower cap only avoids retries on marginal wiring (e.g. jumper wires)
 set(PICO2D_SD_MAX_MHZ "0" CACHE STRING "SD card clock cap in MHz (0 = no cap)")
@@ -105,6 +107,7 @@ list(APPEND PLATFORM_FLAGS -DPICO_DISPLAY_ROTATION=${PICO_DISPLAY_ROTATION} -DAR
         -DDISPLAY_WIDTH=${PICO_DISPLAY_WIDTH} -DDISPLAY_HEIGHT=${PICO_DISPLAY_HEIGHT}
         -DP2D_RP2350_SYS_KHZ=${PICO2D_RP2350_SYS_KHZ}
         -DP2D_SD_MAX_MHZ=${PICO2D_SD_MAX_MHZ}
+        -DP2D_LCD_MHZ=${PICO2D_LCD_MHZ}
         -DFLASH_TARGET_OFFSET_CACHE=${PICO2D_FLASH_OFFSET_CACHE} -DFLASH_TARGET_OFFSET_FATFS=${PICO2D_FLASH_OFFSET_FATFS})
 
 # tweeny

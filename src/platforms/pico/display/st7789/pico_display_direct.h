@@ -18,7 +18,7 @@ namespace p2d {
                                        const Utility::Vec4i &renderBounds = {0, 0, 240, 240},
                                        const Buffering &buffering = Buffering::Double,
                                        const Format &format = Format::RGB565,
-                                       float spiSpeedMhz = 90.0f);
+                                       float spiSpeedMhz = (float) P2D_LCD_MHZ);
 
         void setDisplayBounds(int16_t x, int16_t y, uint16_t w, uint16_t h) override;
 
