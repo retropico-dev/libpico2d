@@ -5,6 +5,8 @@
 #ifndef P2D_AUDIO_LINUX_H
 #define P2D_AUDIO_LINUX_H
 
+#include <vector>
+
 namespace p2d {
     class LinuxAudio : public Audio {
     public:
@@ -18,6 +20,7 @@ namespace p2d {
 
     private:
         SDL_AudioDeviceID m_dev = 0;
+        std::vector<int16_t> m_mix;
     };
 }
 

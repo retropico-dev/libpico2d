@@ -51,7 +51,9 @@ void LinuxAudio::play(const void *data, int samples) {
     // then paced by the audio clock instead of running at the display refresh rate
     const Uint32 max_queued = 3 * static_cast<Uint32>(m_samples) * m_channels * sizeof(int16_t);
     while (SDL_GetQueuedAudioSize(m_dev) > max_queued) SDL_Delay(1);
-    SDL_QueueAudio(m_dev, data, bytes);
+    m_mix.resize(static_cast<size_t>(samples) * m_channels);
+    mix(m_mix.data(), static_cast<const int16_t *>(data), static_cast<uint32_t>(m_mix.size()));
+    SDL_QueueAudio(m_dev, m_mix.data(), bytes);
 }
 
 LinuxAudio::~LinuxAudio() {

@@ -41,17 +41,45 @@ namespace p2d {
             m_volume = volume;
         }
 
+        // level of the source (1 = as it is): brings quiet sources to the level of the others at the same
+        // volume. Loud peaks are then rounded off instead of clipped.
+        virtual void setGain(float gain) {
+            m_gain = static_cast<int32_t>((gain < 0 ? 0 : gain > 8 ? 8 : gain) * 4096);
+        }
+
         // range: 0 - x
         virtual uint8_t getVolumeMax() { return m_volume_max; }
 
     protected:
+        // volume and gain on 'count' values (always inline: used by code in RAM on the pico)
+        __attribute__((always_inline)) inline void mix(int16_t *dst, const int16_t *src, uint32_t count) const {
+            const int32_t gain = m_gain * m_volume / 100;   // in 1/4096, 8 at most: no overflow
+            if (gain <= 4096) {
+                for (uint32_t i = 0; i < count; i++) dst[i] = static_cast<int16_t>((src[i] * gain) >> 12);
+                return;
+            }
+            for (uint32_t i = 0; i < count; i++) {
+                int32_t v = (src[i] * gain) >> 12;
+                if (static_cast<uint32_t>(v + LIMIT) > 2 * LIMIT) v = v < 0 ? -limit(-v) : limit(v);
+                dst[i] = static_cast<int16_t>(v);
+            }
+        }
+
+        // from 3/4 of the full scale on: half the slope, then a quarter, then flat
+        static constexpr int32_t LIMIT = 24576;
+
+        __attribute__((always_inline)) static inline int32_t limit(int32_t v) {
+            v = v < 32768 ? LIMIT + ((v - LIMIT) >> 1) : 28672 + ((v - 32768) >> 2);
+            return v > 32767 ? 32767 : v;
+        }
+
+        int32_t m_gain = 4096;
         uint16_t m_rate = 44100;
         uint16_t m_samples = 735;
         uint8_t m_channels = 2;
         uint8_t m_volume = 50;
-        uint8_t m_volume_max = 80;
-        // max98357a + 8ohms 2w speaker, don't push too much...
-        // https://aliexpress.com/item/1005005376301547.html
+        // 100: samples sent as they are. A max98357a at 6 dB (GAIN to 3v3) then gives 0.8 W at most in 8 ohms
+        uint8_t m_volume_max = 100;
     };
 }
 

@@ -88,7 +88,8 @@ All classes are in the `p2d` namespace. `P2DPlatform` is the platform class of t
 - **`Input`**: `getButtons()` returns a bitmask of `Input::Button` (`B1`, `B2`, `START`, `SELECT`, the
   d-pad, `VOL_UP`, `VOL_DOWN`, `QUIT`). The volume keys are handled by the platform.
 - **`Audio`**: `setup(rate, samples, channels)`, `play(data, frames)` (signed 16-bit, blocks while the
-  output queue is full, which paces the caller), `setVolume()` / `getVolume()`.
+  output queue is full, which paces the caller), `setVolume()` / `getVolume()`, `setGain()` (level of the source, loud
+  peaks are rounded off instead of clipped).
 - **`Io`** (static): files and directories on `sd:`, `flash:` and `res:` (`Io::File`, read / write /
   list), copy between devices, and raw flash access (below).
 - **Widgets**: `Widget` (position, size, origin, visibility, children), `Rectangle`, `Bitmap`, `Text`;

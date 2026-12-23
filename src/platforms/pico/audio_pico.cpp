@@ -111,15 +111,8 @@ int in_ram(PicoAudio::write)(const void *data, int samples, bool block) {
         if (!buffer) return total - samples;    // no room now (non-blocking)
         auto dst = reinterpret_cast<int16_t *>(buffer->buffer->bytes);
         const uint32_t values = static_cast<uint32_t>(count) * m_channels;
-        if (m_volume == 100) {
-            memcpy(dst, src, values * sizeof(int16_t));
-        } else {
-            // gain in 1/4096 (a multiply and a shift per sample, no division)
-            const int32_t gain = (m_volume << 12) / 100;
-            for (uint32_t i = 0; i < values; i++) {
-                dst[i] = static_cast<int16_t>((src[i] * gain) >> 12);
-            }
-        }
+        if (m_volume == 100 && m_gain == 4096) memcpy(dst, src, values * sizeof(int16_t));
+        else mix(dst, src, values);
         buffer->sample_count = count;
         give_audio_buffer(p_producer_pool, buffer);
         src += values;
