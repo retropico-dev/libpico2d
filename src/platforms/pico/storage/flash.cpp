@@ -83,7 +83,19 @@ static void flash_mutate(uint32_t erase_offset, uint32_t erase_size,
     if (s_core1_pause) s_core1_pause();
     const auto status = save_and_disable_interrupts();
     if (erase_size) flash_range_erase(erase_offset, erase_size);
-    if (buffer && size) flash_range_program(program_offset, buffer, size);
+    if (buffer && size) {
+        if (reinterpret_cast<uintptr_t>(buffer) >= SRAM_BASE) {
+            flash_range_program(program_offset, buffer, size);
+        } else {
+            // the source is in PSRAM (malloc falls back to it) or in flash: not readable while the flash is
+            // programmed (same bus). One page at a time through the stack.
+            uint8_t __attribute__((aligned(4))) page[FLASH_PAGE_SIZE];
+            for (uint32_t i = 0; i < size; i += FLASH_PAGE_SIZE) {
+                memcpy(page, buffer + i, FLASH_PAGE_SIZE);
+                flash_range_program(program_offset + i, page, FLASH_PAGE_SIZE);
+            }
+        }
+    }
     restore_interrupts(status);
     if (s_core1_resume) s_core1_resume();
     p2d_display_resume();
