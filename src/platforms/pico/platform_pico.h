@@ -19,6 +19,19 @@
 
 #define in_ram __not_in_flash_func
 
+// Run-time choices an application can make by defining these functions (libpico2d has weak defaults,
+// returning 0). They are called at power-on, before any file system is mounted.
+#define P2D_BOOT_STOCK_CLOCK 1u     // no overclock: the chip's stock clock and voltage
+#define P2D_BOOT_NO_KEYS 2u         // no power-on shortcuts (DOWN: USB BOOTSEL, LEFT: default clock)
+#define P2D_BOOT_NO_IO 4u           // don't mount the file systems (call Io::init() later if needed)
+extern "C" uint32_t p2d_boot_flags();
+
+// system clock in kHz (0: the default)
+extern "C" uint32_t p2d_sys_khz();
+
+// LCD SPI clock cap in MHz (0: the one given to the display, PICO2D_LCD_MHZ by default)
+extern "C" float p2d_lcd_mhz();
+
 namespace p2d {
     class PicoPlatform : public Platform {
     public:

@@ -73,11 +73,11 @@ PicoDisplay::PicoDisplay(const Utility::Vec2i &displaySize, const Utility::Vec2i
         multicore_reset_core1(); // seems to be needed for "picoprobe" debugging
 #endif
         multicore_launch_core1(core1_main);
-        printf("PicoDisplay: st7789 pio with double buffering @ %i Mhz (%ix%i => %ix%i)\r\n",
-               (uint16_t) spiSpeedMhz, m_renderSize.x, m_renderSize.y, m_renderBounds.w, m_renderBounds.h);
+        printf("PicoDisplay: st7789 pio with double buffering @ %.1f Mhz (%ix%i => %ix%i)\r\n",
+               (double) st7789_get_mhz(), m_renderSize.x, m_renderSize.y, m_renderBounds.w, m_renderBounds.h);
     } else {
-        printf("PicoDisplay: st7789 pio with single buffering @ %i Mhz (%ix%i => %i%i)\r\n",
-               (uint16_t) spiSpeedMhz, m_renderSize.x, m_renderSize.y, m_renderBounds.w, m_renderBounds.h);
+        printf("PicoDisplay: st7789 pio with single buffering @ %.1f Mhz (%ix%i => %ix%i)\r\n",
+               (double) st7789_get_mhz(), m_renderSize.x, m_renderSize.y, m_renderBounds.w, m_renderBounds.h);
     }
 
     // clear display

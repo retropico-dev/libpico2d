@@ -5,6 +5,7 @@
 #include <hardware/gpio.h>
 #include <pico/time.h>
 #include <cstdio>
+#include <cmath>
 #include <hardware/structs/clocks.h>
 #include <hardware/clocks.h>
 #include <hardware/dma.h>
@@ -18,6 +19,13 @@ static uint8_t pio_bit_size = 16;
 static uint32_t dma_channel = 0;
 
 uint16_t *frame_buffer;
+
+// weak: an application overrides it (platform_pico.h)
+extern "C" float __attribute__((weak)) p2d_lcd_mhz() { return 0; }
+
+static float lcd_mhz = 0;
+
+float st7789_get_mhz() { return lcd_mhz; }
 
 // https://github.com/32blit/32blit-sdk/blob/5849a3c84ec690229c282e7146192e70a7e9cf60/32blit-pico/st7789.cpp
 enum MADCTL : uint8_t {
@@ -133,11 +141,15 @@ static inline void st7789_lcd_set_cursor(uint16_t x, uint16_t y, uint16_t w, uin
 }
 
 void st7789_init(uint8_t format, float spiClockMhz) {
-    // 62.5f = pico default @ 125 Mhz sys clock (safe)
-    // tested working at 88.6 Mhz @ 266 Mhz clock (unsafe)
-    auto sys_clock = (uint16_t) (clock_get_hz(clk_sys) / 1000000);
-    auto clock_div = (float) sys_clock * (62.5f / spiClockMhz) / 125;
-    if (clock_div < 1.0f) clock_div = 1.0f;     // the PIO can't go faster than sys clock / 2
+    if (p2d_lcd_mhz() > 0) spiClockMhz = p2d_lcd_mhz();
+    // A bit is two PIO instructions. A whole number of system clocks per bit (so a divider in steps of
+    // 0.5), rounded to the slower side: with any other divider some bits are shorter than others, faster
+    // than the clock asked (90 MHz @ 372 MHz: most bits at 93 MHz)
+    const float sys_mhz = (float) clock_get_hz(clk_sys) / 1000000.0f;
+    float cycles = std::ceil(sys_mhz / spiClockMhz - 0.01f);
+    if (cycles < 2.0f) cycles = 2.0f;           // the PIO can't go faster than sys clock / 2
+    const float clock_div = cycles / 2.0f;
+    lcd_mhz = sys_mhz / cycles;
 
     uint offset = pio_add_program(pio, &st7789_raw_program);
     pio_sm_claim(pio, pio_sm);  // so that pio_claim_unused_sm() users (audio, ...) do not take it

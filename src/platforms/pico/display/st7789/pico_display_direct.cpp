@@ -21,8 +21,8 @@ PicoDisplayDirectDraw::PicoDisplayDirectDraw(const Utility::Vec2i &displaySize, 
     // handle alpha channel removal (st7789 support rgb444)
     if (m_format == Format::ARGB444) m_bit_shift = 4;
 
-    printf("PicoDisplayDirectDraw: st7789 pio without buffering @ %i Mhz (%ix%i)\r\n",
-           (uint16_t) spiSpeedMhz, renderBounds.w, renderBounds.h);
+    printf("PicoDisplayDirectDraw: st7789 pio without buffering @ %.1f Mhz (%ix%i)\r\n",
+           (double) st7789_get_mhz(), renderBounds.w, renderBounds.h);
 }
 
 void PicoDisplayDirectDraw::setDisplayBounds(int16_t x, int16_t y, uint16_t w, uint16_t h) {

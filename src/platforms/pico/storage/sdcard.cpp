@@ -189,6 +189,9 @@ static uint16_t crc16(const uint8_t *data, int len) {
 #endif
 
 static uint32_t s_sd_div = 1;   // current PIO clock divider (3 cycles per bit)
+// MISO is sampled 2 system cycles late (input synchronizer) out of the 3 * divider cycles of a bit: with
+// a divider of 1 (only at stock system clocks) that would read the previous bit
+#define SD_MIN_DIV 2u
 static uint32_t s_crc_errors = 0;
 
 uint32_t p2d::io_sdcard_crc_errors() { return s_crc_errors; }
@@ -357,13 +360,17 @@ static uint8_t sd_command_write_block(uint8_t cmd, uint32_t addr, const uint8_t 
     return res;
 }
 
+float p2d::io_sdcard_get_clock() {
+    return (float) clock_get_hz(clk_sys) / (3.0f * (float) s_sd_div) / 1e6f;
+}
+
 // set the SD clock (after io_sdcard_init); returns the clock really used, in MHz
 float p2d::io_sdcard_set_clock(float mhz) {
     if (sd_max_mhz() > 0 && mhz > sd_max_mhz()) mhz = sd_max_mhz();
     const uint32_t sys_hz = clock_get_hz(clk_sys);
     const auto bit_hz = (uint32_t) (mhz * 1000000.0f);
     uint32_t div = (sys_hz + 3 * bit_hz - 1) / (3 * bit_hz);
-    if (div < 1) div = 1;
+    if (div < SD_MIN_DIV) div = SD_MIN_DIV;
     pio_sm_set_clkdiv_int_frac(sd_pio, sd_sm, (uint16_t) div, 0);
     pio_sm_restart(sd_pio, sd_sm);
     s_sd_div = div;
@@ -534,7 +541,7 @@ bool p2d::io_sdcard_init(float spiMhz) {
     const uint32_t sys_hz = clock_get_hz(clk_sys);
     const auto bit_hz = (uint32_t) (target_mhz * 1000000.0f);
     uint32_t div = (sys_hz + 3 * bit_hz - 1) / (3 * bit_hz);
-    if (div < 1) div = 1;
+    if (div < SD_MIN_DIV) div = SD_MIN_DIV;
     pio_sm_set_clkdiv_int_frac(sd_pio, sd_sm, (uint16_t) div, 0);
     pio_sm_restart(sd_pio, sd_sm);
     s_sd_div = div;

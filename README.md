@@ -22,7 +22,7 @@ its UI and the emulator front-ends are written against it, and run unchanged on 
 | Audio | I2S (MAX98357A type) through pico-extras' audio pool, volume | SDL2 audio queue |
 | Input | GPIO buttons (active low, pull-ups), volume keys | keyboard: arrows, keypad 1 / 2 (A / B), 4 / 5 (START / SELECT), keypad + / - (volume) |
 | Storage | SD card over SPI (FatFs `sd:`), FatFs on internal flash (`flash:`), read-only resources compiled in (`res:`) | images `sd.img` / `flash.raw` |
-| Clocks | overclock at boot: RP2040 280 MHz (1.20 V), RP2350 360 MHz (1.30 V, with or without PSRAM; `PICO2D_RP2350_SYS_KHZ`) | - |
+| Clocks | overclock at boot: RP2040 280 MHz, RP2350 360 MHz (with or without PSRAM; `PICO2D_RP2350_SYS_KHZ`), at 1.30 V; an application can choose at run time (`p2d_sys_khz()`, `p2d_boot_flags()` in `platform_pico.h`) | - |
 | Memory | optional PSRAM heap (RP2040 SPI / RP2350 QSPI): `malloc` is wrapped to use it | - |
 
 ## Quick start
@@ -156,7 +156,7 @@ directory resets the pins to the new table.
 | `PICO_DISPLAY_ROTATION` | 0 (90 when wider than tall) | 0, 90, 180, 270 |
 | `PICO_PSRAM` | OFF | PSRAM heap (`GPIO_PIN_PSRAM_CS`) |
 | `PICO2D_RP2350_SYS_KHZ` | 360000 | RP2350 system clock in kHz, with or without PSRAM (must be exact from the 12 MHz crystal) |
-| `PICO2D_LCD_MHZ` | 90 | LCD SPI clock in MHz, at most half the system clock. Lower it if the picture is corrupted |
+| `PICO2D_LCD_MHZ` | 90 | LCD SPI clock in MHz, at most half the system clock. The clock used is the system clock divided by a whole number, at or below this one (90 at 360 MHz, 74.4 at 372). Lower it if the picture is corrupted; an application can choose at run time (`p2d_lcd_mhz()`) |
 | `PICO2D_SD_MAX_MHZ` | 0 (no cap) | SD card clock cap in MHz. Reads and writes are CRC checked and retried, so this only avoids retries on marginal wiring (e.g. 15 for jumper wires) |
 | `PICO_DEBUG_UART` / `PICO_DEBUG_USB` | OFF | stdio on UART0 or USB |
 | `PICO2D_FLASH_OFFSET_CACHE` | `0x500000` | raw flash area (see above) |

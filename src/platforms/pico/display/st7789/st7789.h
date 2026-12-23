@@ -65,7 +65,11 @@
 
 extern uint16_t *frame_buffer;
 
-void st7789_init(uint8_t format, float clock_div);
+// spiClockMhz: at most; the clock used is the system clock divided by a whole number
+void st7789_init(uint8_t format, float spiClockMhz);
+
+// the clock used
+float st7789_get_mhz();
 
 void st7789_start_pixels();
 
