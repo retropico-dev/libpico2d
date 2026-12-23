@@ -75,6 +75,7 @@ class Port:
 
     def __init__(self, path, baud):
         self.path, self.baud, self.fd = path, baud, None
+        self.checked = 0.0
 
     def open(self):
         try:
@@ -88,7 +89,8 @@ class Port:
             a[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
             a[3] = 0                                    # lflag: no echo, no canonical mode
             a[4] = a[5] = BAUDS.get(self.baud, termios.B115200)
-            a[6][termios.VMIN], a[6][termios.VTIME] = 0, 0
+            # VMIN 1: "no data" is then an error (EAGAIN), and 0 bytes only mean that the device is gone
+            a[6][termios.VMIN], a[6][termios.VTIME] = 1, 0
             termios.tcsetattr(fd, termios.TCSANOW, a)
         except termios.error:
             pass                                        # not a tty (a pipe, a test): use it as is
@@ -104,15 +106,33 @@ class Port:
         self.fd = None
 
     def read(self):
+        """What was received; None when the device is away. A lost device is closed at once: while it is held
+        open, Linux gives another name (ttyACM1) to the device that comes back."""
         if self.fd is None:
-            return b''
-        try:
-            return os.read(self.fd, 65536)
-        except BlockingIOError:
-            return b''
-        except OSError:
-            self.close()                                # the device went away (reboot)
             return None
+        try:
+            data = os.read(self.fd, 65536)
+            if data:
+                return data
+        except BlockingIOError:
+            if not self.replaced():
+                return b''
+        except OSError:
+            pass
+        self.close()                                    # unplugged, or rebooting
+        return None
+
+    def replaced(self):
+        """The port's file is gone, or is another device's now (looked at twice a second)."""
+        now = time.monotonic()
+        if now - self.checked < 0.5:
+            return False
+        self.checked = now
+        try:
+            a, b = os.stat(self.path), os.fstat(self.fd)
+            return (a.st_dev, a.st_ino, a.st_rdev) != (b.st_dev, b.st_ino, b.st_rdev)
+        except OSError:
+            return True
 
     def write(self, data):
         if self.fd is None:
