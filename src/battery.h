@@ -21,8 +21,14 @@ namespace p2d {
 
         };
 
-        // a sample every 500 ms, the level is their average over 5 s
+        // a sample every 500 ms, the level is their average over 5 s (the very first one is used as is,
+        // so there is a level at once)
         void loop() {
+            if (m_first) {
+                m_first = false;
+                setVoltage(getVoltageRaw());
+            }
+
             if (m_sample_clock.getElapsedTime().asMilliseconds() >= 500) {
                 m_sample_clock.restart();
                 m_voltage_average += getVoltageRaw();
@@ -30,9 +36,7 @@ namespace p2d {
             }
 
             if (m_clock.getElapsedTime().asMilliseconds() >= 5000 && m_get_voltage_count) {
-                m_voltage = m_voltage_average / (float) m_get_voltage_count;
-                double v_now = std::fmin(m_voltage - m_v_min, m_v_range);
-                m_percent = (uint8_t) std::fmax((v_now * 100 / m_v_range), 0);
+                setVoltage(m_voltage_average / (float) m_get_voltage_count);
                 m_get_voltage_count = 0;
                 m_voltage_average = 0;
                 m_clock.restart();
@@ -43,7 +47,17 @@ namespace p2d {
 
         [[nodiscard]] uint8_t getPercent() const { return m_percent; }
 
+        // false: the voltage can't be read (no sense pin on this board)
+        [[nodiscard]] bool isAvailable() const { return m_voltage > 1.0f; }
+
     private:
+        void setVoltage(float v) {
+            m_voltage = v;
+            double v_now = std::fmin(m_voltage - m_v_min, m_v_range);
+            m_percent = (uint8_t) std::fmax((v_now * 100 / m_v_range), 0);
+        }
+
+        bool m_first = true;
         float m_v_min = 0;
         float m_v_max = 0;
         float m_v_range = 0;

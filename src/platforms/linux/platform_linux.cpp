@@ -6,9 +6,17 @@
 
 using namespace p2d;
 
+// PICO2D_BATTERY=volts: a battery to try the level display with
+class LinuxBattery : public Battery {
+    [[nodiscard]] float getVoltageRaw() const override {
+        const char *v = getenv("PICO2D_BATTERY");
+        return v ? (float) atof(v) : 0;
+    }
+};
+
 LinuxPlatform::LinuxPlatform(const Display::Settings &settings) : Platform(settings) {
     Io::init();
-    p_battery = new Battery();
+    p_battery = new LinuxBattery();
     p_input = new LinuxInput();
     p_audio = new LinuxAudio();
     p_display = new LinuxDisplay(settings);
