@@ -15,6 +15,7 @@
 #if defined(PICO_RP2350)
 #include <hardware/structs/qmi.h>
 #include <hardware/sync.h>
+#include <hardware/xip_cache.h>
 
 // Flash (QMI window 0) clock = sys clock / divider: raise the divider *before* raising the sys
 // clock so the flash stays within ~133 MHz (the boot divider would give 180 MHz at 360 MHz).
@@ -27,17 +28,93 @@
 #define P2D_RP2350_SYS_KHZ 360000
 #endif
 
+static bool s_flash_no_fast;            // tried, didn't work
+static uint32_t s_flash_timing;         // window 0 timing for the current clock (0: the boot one)
+
 static void __no_inline_not_in_flash_func(flash_set_timing_for)(uint32_t sys_khz) {
     uint32_t div = (sys_khz + 133000 - 1) / 133000;
     if (div < 2) div = 2;
     const uint32_t irq = save_and_disable_interrupts();
     uint32_t t = qmi_hw->m[0].timing;
-    t &= ~(QMI_M0_TIMING_CLKDIV_BITS | QMI_M0_TIMING_RXDELAY_BITS);
+    t &= ~(QMI_M0_TIMING_CLKDIV_BITS | QMI_M0_TIMING_RXDELAY_BITS | QMI_M0_TIMING_MIN_DESELECT_BITS);
     t |= (div << QMI_M0_TIMING_CLKDIV_LSB) | (2u << QMI_M0_TIMING_RXDELAY_LSB);
+    // the flash wants 10 ns between two reads; the QMI gives half a flash clock plus this
+    const uint32_t gap = (sys_khz + 99999) / 100000, half = (div + 1) / 2;
+    if (gap > half) t |= (gap - half) << QMI_M0_TIMING_MIN_DESELECT_LSB;
     qmi_hw->m[0].timing = t;
+    s_flash_timing = t;
     __dsb();
     __isb();
     restore_interrupts(irq);
+}
+
+/*
+ * Flash reads without the command byte ("continuous read", as the SDK's own setup does; it is not used by default on
+ * the RP2350). The boot ROM leaves the flash in a mode where each read not following the previous one starts with
+ * an 8 clock command: 36 clocks for the 8 bytes of a cache line, 28 without it.
+ * The ROM's mode comes back with each erase / program: io_flash_* call this again. Harmless when already done (a
+ * program started by a bootloader finds the flash as it left it).
+ * What is read is compared before and after: a flash that doesn't know this mode keeps the ROM's one.
+ */
+extern "C" bool __no_inline_not_in_flash_func(p2d_flash_read_setup)(void) {
+    bool fast = false;
+    const uint32_t irq = save_and_disable_interrupts();
+    if (s_flash_timing) qmi_hw->m[0].timing = s_flash_timing;
+#if P2D_FLASH_FAST_READ
+    constexpr uint32_t CMD = 0xeb, MODE = 0xa0;
+    constexpr uint32_t widths = QMI_M0_RFMT_ADDR_WIDTH_BITS | QMI_M0_RFMT_DATA_WIDTH_BITS;
+    constexpr uint32_t quad = QMI_M0_RFMT_ADDR_WIDTH_VALUE_Q << QMI_M0_RFMT_ADDR_WIDTH_LSB
+                              | QMI_M0_RFMT_DATA_WIDTH_VALUE_Q << QMI_M0_RFMT_DATA_WIDTH_LSB;
+    const uint32_t rfmt = qmi_hw->m[0].rfmt, rcmd = qmi_hw->m[0].rcmd;
+    const bool is_quad = (rcmd & QMI_M0_RCMD_PREFIX_BITS) == CMD << QMI_M0_RCMD_PREFIX_LSB && (rfmt & widths) == quad;
+    if (is_quad && !(rfmt & QMI_M0_RFMT_PREFIX_LEN_BITS)) {
+        fast = true;            // already done
+    } else if (is_quad && !s_flash_no_fast) {
+        // the ROM functions to go back (looked up now: they are found through the boot ROM, not the flash)
+        const auto connect = (rom_connect_internal_flash_fn) rom_func_lookup_inline(ROM_FUNC_CONNECT_INTERNAL_FLASH);
+        const auto exit_xip = (rom_flash_exit_xip_fn) rom_func_lookup_inline(ROM_FUNC_FLASH_EXIT_XIP);
+        const auto flush = (rom_flash_flush_cache_fn) rom_func_lookup_inline(ROM_FUNC_FLASH_FLUSH_CACHE);
+        const auto *flash = reinterpret_cast<const volatile uint32_t *>(XIP_NOCACHE_NOALLOC_BASE);
+        constexpr uint32_t N = 32, STEP = 4100 / 4;     // words read, all over the first 128 KB
+        uint32_t ref[N];
+        for (uint32_t i = 0; i < N; i++) ref[i] = flash[(i + 1) * STEP];
+
+        const uint32_t fmt = QMI_M0_RFMT_PREFIX_WIDTH_VALUE_S << QMI_M0_RFMT_PREFIX_WIDTH_LSB
+                             | quad
+                             | QMI_M0_RFMT_SUFFIX_WIDTH_VALUE_Q << QMI_M0_RFMT_SUFFIX_WIDTH_LSB
+                             | QMI_M0_RFMT_DUMMY_WIDTH_VALUE_Q << QMI_M0_RFMT_DUMMY_WIDTH_LSB
+                             | QMI_M0_RFMT_SUFFIX_LEN_VALUE_8 << QMI_M0_RFMT_SUFFIX_LEN_LSB
+                             | QMI_M0_RFMT_DUMMY_LEN_VALUE_16 << QMI_M0_RFMT_DUMMY_LEN_LSB;
+        qmi_hw->m[0].rcmd = CMD << QMI_M0_RCMD_PREFIX_LSB | MODE << QMI_M0_RCMD_SUFFIX_LSB;
+        qmi_hw->m[0].rfmt = fmt | QMI_M0_RFMT_PREFIX_LEN_VALUE_8 << QMI_M0_RFMT_PREFIX_LEN_LSB;
+        __dsb();
+        (void) flash[0];        // the last read with a command (not after the previous one: it must be sent)
+        qmi_hw->m[0].rfmt = fmt;
+        __dsb();
+        fast = true;
+        for (uint32_t i = 0; i < N; i++) if (flash[(i + 1) * STEP] != ref[i]) fast = false;
+        if (!fast) {
+            s_flash_no_fast = true;
+            xip_cache_clean_all();      // the flush drops what is not written to the PSRAM yet
+            // the exit sequence resets both windows: keep the PSRAM's
+            const uint32_t t0 = qmi_hw->m[0].timing;
+            const uint32_t t1 = qmi_hw->m[1].timing, f1 = qmi_hw->m[1].rfmt, c1 = qmi_hw->m[1].rcmd;
+            connect();
+            exit_xip();
+            flush();
+            qmi_hw->m[0].timing = t0;
+            qmi_hw->m[0].rcmd = rcmd;
+            qmi_hw->m[0].rfmt = rfmt;
+            qmi_hw->m[1].timing = t1;
+            qmi_hw->m[1].rfmt = f1;
+            qmi_hw->m[1].rcmd = c1;
+            __dsb();
+        }
+    }
+#endif
+    __isb();
+    restore_interrupts(irq);
+    return fast;
 }
 #endif
 
@@ -116,6 +193,9 @@ PicoPlatform::PicoPlatform(const Display::Settings &displaySettings) : Platform(
         set_sys_clock_khz(sys_khz, true);
         sleep_ms(10);
     }
+#if defined(PICO_RP2350)
+    const bool flash_fast = p2d_flash_read_setup();
+#endif
 
     // DEBUG
 #if defined(PICO_DEBUG_UART) || defined(PICO_DEBUG_USB)
@@ -128,11 +208,18 @@ PicoPlatform::PicoPlatform(const Display::Settings &displaySettings) : Platform(
 #endif
 
     printf("\r\nPicoPlatform: %s @ %lu MHz\r\n", PICO_BOARD, clock_get_hz(clk_sys) / 1000000);
+#if defined(PICO_RP2350)
+    printf("PicoPlatform: flash @ %lu MHz%s\r\n", clock_get_hz(clk_sys) / 1000000
+           / ((qmi_hw->m[0].timing & QMI_M0_TIMING_CLKDIV_BITS) >> QMI_M0_TIMING_CLKDIV_LSB),
+           flash_fast ? ", continuous read" : "");
+#endif
 
 #ifdef PICO_PSRAM_RP2040
     PSram::init();
 #elif GPIO_PIN_PSRAM_CS
-    printf("PicoPlatform: psram size: %i, used: %i\r\n", __psram_size, __psram_total_used());
+    printf("PicoPlatform: psram size: %i, used: %i, %lu MHz\r\n", __psram_size, __psram_total_used(),
+           clock_get_hz(clk_sys) / 1000000
+           / ((qmi_hw->m[1].timing & QMI_M1_TIMING_CLKDIV_BITS) >> QMI_M1_TIMING_CLKDIV_LSB));
 #endif
 
     if (!(flags & P2D_BOOT_NO_IO)) Io::init();

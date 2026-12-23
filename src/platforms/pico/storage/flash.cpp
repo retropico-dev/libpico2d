@@ -17,6 +17,10 @@ extern void p2d_display_pause();
 
 extern void p2d_display_resume();
 
+#ifdef PICO_RP2350
+extern "C" bool p2d_flash_read_setup(void);     // platform_pico.cpp
+#endif
+
 bool p2d::io_flash_init() {
     bi_decl(bi_block_device(
         BINARY_INFO_MAKE_TAG('P', '2'),
@@ -96,6 +100,9 @@ static void flash_mutate(uint32_t erase_offset, uint32_t erase_size,
             }
         }
     }
+#ifdef PICO_RP2350
+    p2d_flash_read_setup();     // the SDK left the boot ROM's read mode
+#endif
     restore_interrupts(status);
     if (s_core1_resume) s_core1_resume();
     p2d_display_resume();

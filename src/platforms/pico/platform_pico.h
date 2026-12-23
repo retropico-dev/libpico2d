@@ -32,6 +32,12 @@ extern "C" uint32_t p2d_sys_khz();
 // LCD SPI clock cap in MHz (0: the one given to the display, PICO2D_LCD_MHZ by default)
 extern "C" float p2d_lcd_mhz();
 
+#ifdef PICO_RP2350
+// flash timing for the clock and command-less reads (at start, and after anything that used the SDK's flash functions:
+// they leave the slower boot mode; io_flash_* do it). true: command-less
+extern "C" bool p2d_flash_read_setup(void);
+#endif
+
 namespace p2d {
     class PicoPlatform : public Platform {
     public:

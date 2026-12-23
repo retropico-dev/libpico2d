@@ -155,6 +155,8 @@ directory resets the pins to the new table.
 | `PICO_DISPLAY_WIDTH` / `PICO_DISPLAY_HEIGHT` | 240 / 240 | LCD size (`DISPLAY_WIDTH` / `DISPLAY_HEIGHT` in the code): 240x240, or 320x240 for a 240x320 panel in landscape |
 | `PICO_DISPLAY_ROTATION` | 0 (90 when wider than tall) | 0, 90, 180, 270 |
 | `PICO_PSRAM` | OFF | PSRAM heap (`GPIO_PIN_PSRAM_CS`) |
+| `PICO2D_FLASH_FAST_READ` | ON | RP2350: flash reads without the command byte ("continuous read"): ~20 % less time per cache miss. Checked at start, a flash without this mode keeps the boot ROM's |
+| `PICO2D_PSRAM_MAX_MHZ` | 109 | RP2350: PSRAM clock cap; the clock is a whole fraction of the system clock (at 360 MHz: 90 MHz, or 120 MHz with 133). Test the board before raising it |
 | `PICO2D_RP2350_SYS_KHZ` | 360000 | RP2350 system clock in kHz, with or without PSRAM (must be exact from the 12 MHz crystal) |
 | `PICO2D_LCD_MHZ` | 90 | LCD SPI clock in MHz, at most half the system clock. The clock used is the system clock divided by a whole number, at or below this one (90 at 360 MHz, 74.4 at 372). Lower it if the picture is corrupted; an application can choose at run time (`p2d_lcd_mhz()`) |
 | `PICO2D_SD_MAX_MHZ` | 0 (no cap) | SD card clock cap in MHz. Reads and writes are CRC checked and retried, so this only avoids retries on marginal wiring (e.g. 15 for jumper wires) |

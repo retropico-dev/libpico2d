@@ -21,6 +21,7 @@ message(STATUS "pico2d display: ${PICO_DISPLAY_WIDTH}x${PICO_DISPLAY_HEIGHT}, ro
 # application, may be empty), then the "flash:" FatFs from PICO2D_FLASH_OFFSET_FATFS to the end
 # RP2350 system clock (kHz), with or without PSRAM: 360 MHz by default (exact from the 12 MHz crystal;
 # flash at 120 MHz, PSRAM divider computed for it)
+option(PICO2D_FLASH_FAST_READ "RP2350: flash reads without the command byte (continuous read)" ON)
 set(PICO2D_RP2350_SYS_KHZ "360000" CACHE STRING "RP2350 system clock in kHz (default 360000)")
 # LCD SPI clock (MHz), at most half the system clock; lower it if the picture is corrupted
 set(PICO2D_LCD_MHZ "90" CACHE STRING "LCD SPI clock in MHz (default 90)")
@@ -106,6 +107,7 @@ set(PLATFORM_INCLUDES
 list(APPEND PLATFORM_FLAGS -DPICO_DISPLAY_ROTATION=${PICO_DISPLAY_ROTATION} -DARDUINO=123
         -DDISPLAY_WIDTH=${PICO_DISPLAY_WIDTH} -DDISPLAY_HEIGHT=${PICO_DISPLAY_HEIGHT}
         -DP2D_RP2350_SYS_KHZ=${PICO2D_RP2350_SYS_KHZ}
+        -DP2D_FLASH_FAST_READ=$<BOOL:${PICO2D_FLASH_FAST_READ}>
         -DP2D_SD_MAX_MHZ=${PICO2D_SD_MAX_MHZ}
         -DP2D_LCD_MHZ=${PICO2D_LCD_MHZ}
         -DFLASH_TARGET_OFFSET_CACHE=${PICO2D_FLASH_OFFSET_CACHE} -DFLASH_TARGET_OFFSET_FATFS=${PICO2D_FLASH_OFFSET_FATFS})
@@ -196,6 +198,9 @@ if (PICO_BOARD)
             )
             set(PICO_PSRAM_CS 47 CACHE STRING "RP2350 PSRAM chip select GPIO (QMI CS1: 0, 8, 19 or 47)")
             add_gpio_definition(PLATFORM_FLAGS "GPIO_PIN_PSRAM_CS" "${PICO_PSRAM_CS}")
+            # the clock is a whole fraction of the system's: 360 MHz gives 90 MHz with 109, 120 MHz with 133
+            set(PICO2D_PSRAM_MAX_MHZ 109 CACHE STRING "RP2350 PSRAM clock cap in MHz (109: safe; up to 133 on good boards)")
+            list(APPEND PLATFORM_FLAGS -DRP2350_PSRAM_MAX_SCK_HZ=${PICO2D_PSRAM_MAX_MHZ}000000)
         endif ()
     endif ()
 
