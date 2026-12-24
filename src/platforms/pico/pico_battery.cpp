@@ -23,7 +23,7 @@ static bool is_usb_powered() {
 #endif
 }
 
-PicoBattery::PicoBattery(float vMin, float vMax) : Battery(vMin, vMax) {
+PicoBattery::PicoBattery() {
     // ADC pins: GPIO26-29 (RP2040, RP2350A), GPIO40-47 (RP2350B)
     if (BAT_PIN_SENSE < (int) ADC_BASE_PIN || BAT_PIN_SENSE >= (int) (ADC_BASE_PIN + NUM_ADC_CHANNELS - 1)) {
         printf("PicoBattery: gpio %i is not an adc pin on this chip, no battery level\r\n", BAT_PIN_SENSE);

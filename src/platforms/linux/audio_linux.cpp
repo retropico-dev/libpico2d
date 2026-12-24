@@ -14,9 +14,11 @@ LinuxAudio::LinuxAudio() {
 }
 
 void LinuxAudio::setup(uint16_t rate, uint16_t samples, uint8_t channels, uint8_t buffers) {
-    (void) buffers;
     // call base class
     Audio::setup(rate, samples, channels);
+
+    // the pico output's length, less the buffer being filled
+    m_max_queued = static_cast<Uint32>(samples) * (buffers > 2 ? buffers - 1 : 1) * m_channels * sizeof(int16_t);
 
     // first close device if already setup
     if (m_dev != 0u) {
@@ -28,7 +30,7 @@ void LinuxAudio::setup(uint16_t rate, uint16_t samples, uint8_t channels, uint8_
     want.freq = rate;
     want.format = AUDIO_S16;
     want.channels = m_channels;
-    want.samples = samples;
+    want.samples = samples < 512 ? 512 : samples;
     want.callback = nullptr;
     want.userdata = nullptr;
 
@@ -47,10 +49,9 @@ void LinuxAudio::setup(uint16_t rate, uint16_t samples, uint8_t channels, uint8_
 void LinuxAudio::play(const void *data, int samples) {
     if (!m_dev) return;
     const auto bytes = static_cast<Uint32>(samples * m_channels * sizeof(int16_t));
-    // block while more than ~3 buffers are queued, like the pico i2s output: the emulation is
-    // then paced by the audio clock instead of running at the display refresh rate
-    const Uint32 max_queued = 3 * static_cast<Uint32>(m_samples) * m_channels * sizeof(int16_t);
-    while (SDL_GetQueuedAudioSize(m_dev) > max_queued) SDL_Delay(1);
+    // block while the output is full, like the pico i2s output: the emulation is then paced by the audio
+    // clock instead of running at the display refresh rate
+    while (SDL_GetQueuedAudioSize(m_dev) > m_max_queued) SDL_Delay(1);
     m_mix.resize(static_cast<size_t>(samples) * m_channels);
     mix(m_mix.data(), static_cast<const int16_t *>(data), static_cast<uint32_t>(m_mix.size()));
     SDL_QueueAudio(m_dev, m_mix.data(), bytes);

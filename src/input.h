@@ -36,9 +36,11 @@ namespace p2d {
 
         struct Mapping {
             uint16_t button{};
-            int8_t pin{};
+            int8_t pin{-1};
             std::string name{};
         };
+
+        virtual ~Input() = default;
 
         virtual void onUpdate();
 

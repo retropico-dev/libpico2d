@@ -20,6 +20,7 @@ namespace p2d {
 
     private:
         SDL_AudioDeviceID m_dev = 0;
+        Uint32 m_max_queued = 0;        // bytes
         std::vector<int16_t> m_mix;
     };
 }

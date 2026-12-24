@@ -75,6 +75,8 @@ namespace p2d {
         float m_fps = 0, m_drawn_fps = 0;
         uint32_t m_runtime_minutes = 0;
         bool m_stats_print = true;
+        char m_stats[224]{};        // the stats line being sent, and how much of it is
+        uint16_t m_stats_pos = 0;
     };
 }
 

@@ -107,7 +107,7 @@ namespace p2d {
 
         // put x count of pixels from current cursor position, without alpha color key handling
         virtual void putFast(const uint16_t *buffer, uint32_t count) {
-            for (int i = 0; i < count; i++) put(buffer[i]);
+            for (uint32_t i = 0; i < count; i++) put(buffer[i]);
         }
 
         // draw a surface (pixel buffer) to the display with scaling if requested
@@ -177,7 +177,6 @@ namespace p2d {
         Format m_format = Format::RGB565;
         Color m_clearColor = Color::Black;
         Color m_colorKey = Color::Transparent;
-        uint16_t *m_line_buffer;
         Utility::Vec4i m_clip{};
         Utility::Vec2i m_displaySize{};     // real display size (hardware)
         Utility::Vec2i m_renderSize{};      // rendering size (framebuffer size)
@@ -186,7 +185,7 @@ namespace p2d {
         // frame-buffers
         Buffering m_buffering = Buffering::Double;
         uint8_t m_bufferIndex = 0;
-        Surface *p_surfaces[2];
+        Surface *p_surfaces[2] = {nullptr, nullptr};
 
         Surface *getSurface(uint8_t index) {
             return p_surfaces[index];

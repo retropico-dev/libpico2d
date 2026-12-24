@@ -169,8 +169,9 @@ int32_t p2d::io_flash_write(uint32_t sector, uint32_t offset, const uint8_t *buf
     // offset keeps its first, partially written sector as is: the caller erased it)
     const uint32_t erase_start = (start + FLASH_SECTOR_SIZE - 1) & ~(FLASH_SECTOR_SIZE - 1);
     const uint32_t erase_end = (start + size_bytes + FLASH_SECTOR_SIZE - 1) & ~(FLASH_SECTOR_SIZE - 1);
-    flash_mutate(erase_start, erase_end > erase_start ? erase_end - erase_start : 0,
-                 start, buffer, size_bytes);
+    uint32_t erase_size = erase_end > erase_start ? erase_end - erase_start : 0;
+    if (erase_size && flash_blank(erase_start, erase_size)) erase_size = 0;     // (free space erased while idle)
+    flash_mutate(erase_start, erase_size, start, buffer, size_bytes);
     return (int32_t) size_bytes;
 }
 

@@ -6,20 +6,12 @@
 #define PICO2D_BATTERY_H
 
 #include <cstdint>
-#include <cmath>
 #include "clock.h"
 
 namespace p2d {
     class Battery {
     public:
         virtual ~Battery() = default;
-
-        explicit Battery(const float vMin = 3.0f, const float vMax = 4.2f) {
-            m_v_max = vMax;
-            m_v_min = vMin;
-            m_v_range = vMax - vMin;
-
-        };
 
         // a sample every 500 ms, the level is their average over 5 s (the very first one is used as is,
         // so there is a level at once)
@@ -47,24 +39,40 @@ namespace p2d {
 
         [[nodiscard]] uint8_t getPercent() const { return m_percent; }
 
+        // more than a LiPo cell can have (4.2 V): this is the USB / charger supply, the level of the
+        // battery itself is unknown (100% is reported)
+        [[nodiscard]] bool isExternalPower() const { return m_voltage > 4.25f; }
+
+        // charge of a LiPo cell at a voltage, under a light load (it falls slowly around 3.7 - 3.8 V,
+        // then quickly)
+        static uint8_t toPercent(float v) {
+            static constexpr struct { float v; uint8_t pct; } curve[] = {
+                    {3.27f, 0}, {3.50f, 3}, {3.61f, 7}, {3.69f, 15}, {3.73f, 25}, {3.77f, 35}, {3.80f, 45},
+                    {3.84f, 55}, {3.88f, 63}, {3.95f, 73}, {4.02f, 82}, {4.10f, 92}, {4.17f, 100}};
+            constexpr int n = sizeof(curve) / sizeof(curve[0]);
+            if (v <= curve[0].v) return 0;
+            for (int i = 1; i < n; i++) {
+                if (v >= curve[i].v) continue;
+                const float f = (v - curve[i - 1].v) / (curve[i].v - curve[i - 1].v);
+                return (uint8_t) ((float) curve[i - 1].pct + f * (float) (curve[i].pct - curve[i - 1].pct) + 0.5f);
+            }
+            return 100;
+        }
+
         // false: the voltage can't be read (no sense pin on this board)
         [[nodiscard]] bool isAvailable() const { return m_voltage > 1.0f; }
 
     private:
         void setVoltage(float v) {
             m_voltage = v;
-            double v_now = std::fmin(m_voltage - m_v_min, m_v_range);
-            m_percent = (uint8_t) std::fmax((v_now * 100 / m_v_range), 0);
+            m_percent = toPercent(v);
         }
 
         bool m_first = true;
-        float m_v_min = 0;
-        float m_v_max = 0;
-        float m_v_range = 0;
         float m_voltage = 0;
         float m_voltage_average = 0;
         uint32_t m_get_voltage_count = 0;
-        uint32_t m_percent = 0;
+        uint8_t m_percent = 0;
         Clock m_clock{};
         Clock m_sample_clock{};
 

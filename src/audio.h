@@ -14,8 +14,8 @@ namespace p2d {
 
         virtual ~Audio() = default;
 
-        // buffers: how many buffers of `samples` frames the output queues (more: absorbs burstier writes,
-        // at the cost of latency when the writer runs ahead)
+        // the output queues `buffers` buffers of `samples` frames (samples * buffers in all, whatever the size
+        // of the writes). More: absorbs burstier writes, at the cost of latency when the writer runs ahead
         virtual void setup(uint16_t rate, uint16_t samples, uint8_t channels = 2, uint8_t buffers = 4) {
             (void) buffers;
             m_rate = rate;

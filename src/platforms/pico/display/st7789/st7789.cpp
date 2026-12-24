@@ -177,8 +177,6 @@ void st7789_init(uint8_t format, float spiClockMhz) {
     st7789_init_seq[9] = format;
     st7789_lcd_init(st7789_init_seq);
 
-    gpio_put(LCD_PIN_BL, true);
-
     // initialise dma channel for transmitting pixel data to screen
     dma_channel = dma_claim_unused_channel(true);
     dma_channel_config config = dma_channel_get_default_config(dma_channel);
@@ -191,7 +189,9 @@ void st7789_init(uint8_t format, float spiClockMhz) {
                           DISPLAY_WIDTH * DISPLAY_HEIGHT, false);
 #endif
 
+    // the backlight once the screen is black: its memory holds noise at power on
     st7789_clear();
+    gpio_put(LCD_PIN_BL, true);
 }
 
 void st7789_start_pixels() {

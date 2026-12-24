@@ -24,6 +24,8 @@ namespace p2d {
     private:
         audio_i2s_config_t m_i2s_config{};
         audio_buffer_pool *p_producer_pool = nullptr;
+        audio_buffer *p_buffer = nullptr;       // being filled
+        int m_fill = 0;                         // frames in it
     };
 }
 

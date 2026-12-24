@@ -17,11 +17,6 @@ Display::Display(const Utility::Vec2i &displaySize, const Utility::Vec2i &render
     m_buffering = buffering;
     m_format = format;
     m_pitch = m_renderSize.x * m_bpp;
-    m_bpp = 2;
-
-    // pixel line buffer for drawSurface
-    m_line_buffer = (uint16_t *) malloc(m_pitch);
-    memset(m_line_buffer, 0, m_pitch);
 }
 
 void in_ram(Display::put)(const uint16_t *buffer, uint32_t count) {
@@ -83,6 +78,4 @@ void in_ram(Display::clear)() {
     }
 }
 
-Display::~Display() {
-    free(m_line_buffer);
-}
+Display::~Display() = default;

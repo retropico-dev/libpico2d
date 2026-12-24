@@ -13,7 +13,9 @@
 
 using namespace p2d;
 
+#if AUDIO_PIN_DATA < 0 || AUDIO_PIN_CLOCK < 0 || AUDIO_PIN_RESET < 0
 static uint32_t dummy_frame_start;
+#endif
 
 void PicoAudio::setup(uint16_t rate, uint16_t samples, uint8_t channels, uint8_t buffers) {
 #if AUDIO_PIN_DATA < 0 || AUDIO_PIN_CLOCK < 0 || AUDIO_PIN_RESET < 0
@@ -103,18 +105,26 @@ int in_ram(PicoAudio::write)(const void *data, int samples, bool block) {
 #else
     if (!p_producer_pool) return total;
 
-    // the pool buffers hold m_samples frames: larger writes are split
+    // the pool buffers hold m_samples frames, and are queued once full: a write goes on in the buffer the
+    // last one left (no room lost, whatever the size of the writes)
     auto src = static_cast<const int16_t *>(data);
     while (samples > 0) {
-        const int count = samples < m_samples ? samples : m_samples;
-        auto buffer = take_audio_buffer(p_producer_pool, block);
-        if (!buffer) return total - samples;    // no room now (non-blocking)
-        auto dst = reinterpret_cast<int16_t *>(buffer->buffer->bytes);
+        if (!p_buffer) {
+            p_buffer = take_audio_buffer(p_producer_pool, block);
+            if (!p_buffer) return total - samples;  // no room now (non-blocking)
+            m_fill = 0;
+        }
+        const int count = samples < m_samples - m_fill ? samples : m_samples - m_fill;
+        auto dst = reinterpret_cast<int16_t *>(p_buffer->buffer->bytes) + m_fill * m_channels;
         const uint32_t values = static_cast<uint32_t>(count) * m_channels;
         if (m_volume == 100 && m_gain == 4096) memcpy(dst, src, values * sizeof(int16_t));
         else mix(dst, src, values);
-        buffer->sample_count = count;
-        give_audio_buffer(p_producer_pool, buffer);
+        m_fill += count;
+        if (m_fill == m_samples) {
+            p_buffer->sample_count = m_samples;
+            give_audio_buffer(p_producer_pool, p_buffer);
+            p_buffer = nullptr;
+        }
         src += values;
         samples -= count;
     }

@@ -30,7 +30,11 @@ static uint64_t now_us() { return time_us_64(); }
 
 using namespace p2d;
 
-static FATFS sd_fs;
+// the sector window ends the structure and has room for the flash's 4 KB sectors: the sd card's are 512
+// bytes, the rest of its window is never used (3.5 KB)
+static_assert(offsetof(FATFS, win) + FF_MAX_SS + 8 >= sizeof(FATFS), "win must be the last member");
+alignas(FATFS) static uint8_t sd_fs_mem[offsetof(FATFS, win) + FF_MIN_SS];
+static FATFS &sd_fs = *reinterpret_cast<FATFS *>(sd_fs_mem);
 static FATFS flash_fs;
 static bool io_initialised = false;
 static bool sd_initialised = false;
@@ -196,7 +200,7 @@ static LBA_t clst2sect(FATFS *fs, DWORD clst) {
 }
 
 bool Io::copy(const File &src, const File &dst, const CopyProgressCallback &callback, const uint32_t length) {
-    int32_t read;
+    int32_t read = 0;
     int32_t offset = 0;
 
     if (!src.isOpen()) {
@@ -400,6 +404,7 @@ Io::ListBuffer in_ram(Io::getBufferedList)(const std::string &path, uint32_t fla
     auto list = Io::getList(path);
     for (auto &file: list) {
         if (file.flags & Io::File::Flags::Directory) continue;
+        if (listBuffer.count >= sizeof(listBuffer.data_list) / IO_MAX_PATH) break;
         strncpy(listBuffer.data_list[listBuffer.count], file.name.c_str(), IO_MAX_PATH - 1);
         listBuffer.data_size += IO_MAX_PATH;
         listBuffer.count++;
@@ -523,28 +528,31 @@ int32_t Io::File::read(uint32_t offset, uint32_t length, char *buffer) const {
         return (int32_t) len;
     }
 
+    if (!p_fh) return -1;
     return Io::FatFs::read_file(p_fh, offset, length, buffer);
 }
 
 int32_t Io::File::write(uint32_t offset, uint32_t length, const char *buffer) const {
+    if (!p_fh) return -1;
     return Io::FatFs::write_file(p_fh, offset, length, buffer);
 }
 
-void Io::File::close() {
+bool Io::File::close() {
     buf = nullptr;
 #ifdef LINUX
     std::vector<uint8_t>().swap(m_data);
 #endif
 
-    if (!p_fh) return;
+    if (!p_fh) return true;
 
-    Io::FatFs::close_file(p_fh);
+    const bool ok = Io::FatFs::close_file(p_fh) == 0;
     p_fh = nullptr;
+    return ok;
 }
 
 uint32_t Io::File::getLength() const {
     if (buf) return buf_len;
-    return FatFs::get_file_length(p_fh);
+    return p_fh ? FatFs::get_file_length(p_fh) : 0;
 }
 
 void Io::File::addBufferFile(const std::string &path, const uint8_t *ptr, uint32_t len) {

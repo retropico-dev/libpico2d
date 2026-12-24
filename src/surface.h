@@ -76,7 +76,7 @@ namespace p2d {
             m_is_bitmap = bmp->h > 0; // bottom-up rows: drawn with the Y axis inverted
 
             printf("Surface(): loaded bitmap (%i x %i @ %i bpp)\r\n",
-                   bmp->w, bmp->h, bmp->bpp);
+                   (int) bmp->w, (int) bmp->h, bmp->bpp);
         }
 
         ~Surface() {

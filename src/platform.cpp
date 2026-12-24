@@ -2,6 +2,8 @@
 // Created by cpasjuste on 29/12/23.
 //
 
+#include <algorithm>
+#include <cstring>
 #include "platform.h"
 
 using namespace p2d;
@@ -52,12 +54,23 @@ void Platform::onUpdate(Time delta) {
                                             / (float) Utility::getTotalHeap()) * 100);
             auto psramPercent = (uint16_t) (((float) Utility::getUsedPSRAMHeap()
                                              / (float) Utility::getTotalPSRAMHeap()) * 100);
-            printf("fps: %.1f (drawn %.1f), heap: %i/%i (%i%%), psram: %i/%i (%i%%), battery: %i%% (%.02fv), runtime: %lu minutes\r\n",
-                   (double) m_fps, (double) m_drawn_fps,
-                   Utility::getUsedHeap(), Utility::getTotalHeap(), heapPercent,
-                   Utility::getUsedPSRAMHeap(), Utility::getTotalPSRAMHeap(), psramPercent,
-                   p_battery->getPercent(), p_battery->getVoltage(), m_runtime_minutes);
+            snprintf(m_stats, sizeof(m_stats),
+                     "fps: %.1f (drawn %.1f), heap: %i/%i (%i%%), psram: %i/%i (%i%%), battery: %i%% (%.02fv%s), runtime: %lu minutes\r\n",
+                     (double) m_fps, (double) m_drawn_fps,
+                     Utility::getUsedHeap(), Utility::getTotalHeap(), heapPercent,
+                     Utility::getUsedPSRAMHeap(), Utility::getTotalPSRAMHeap(), psramPercent,
+                     p_battery->getPercent(), p_battery->getVoltage(),
+                     p_battery->isExternalPower() ? ", usb" : "", m_runtime_minutes);
+            m_stats_pos = 0;
         }
+    }
+
+    // the stats line, a piece per frame: at 115200 bauds the UART's 32 character buffer takes one without
+    // waiting, the whole line would stop the program for 13 ms (a frame lost each second)
+    if (m_stats[m_stats_pos]) {
+        const auto n = (int) std::min<size_t>(24, strlen(m_stats + m_stats_pos));
+        printf("%.*s", n, m_stats + m_stats_pos);
+        m_stats_pos = (uint16_t) (m_stats_pos + n);
     }
 
     Widget::onUpdate(delta);

@@ -141,7 +141,8 @@ namespace p2d {
 
             int32_t write(uint32_t offset, uint32_t length, const char *buffer) const;
 
-            void close();
+            // false: what was still buffered could not be written
+            bool close();
 
             [[nodiscard]] uint32_t getLength() const;
 
