@@ -5,6 +5,9 @@
 #include <algorithm>
 #include <cstring>
 #include "platform.h"
+#ifdef PICO_BUILD
+#include "log_line.h"
+#endif
 
 using namespace p2d;
 
@@ -49,7 +52,12 @@ void Platform::onUpdate(Time delta) {
         m_drawn_fps = (float) ((double) m_drawn * 1e6 / (double) fps_us);
         m_frames = m_drawn = 0;
         m_fps_clock.restart();
-        if (m_stats_print) {
+#ifdef PICO_BUILD
+        const bool pending = log_line_pending();    // slow frames: the last one isn't sent yet
+#else
+        constexpr bool pending = false;
+#endif
+        if (m_stats_print && !pending) {
             auto heapPercent = (uint16_t) (((float) Utility::getUsedHeap()
                                             / (float) Utility::getTotalHeap()) * 100);
             auto psramPercent = (uint16_t) (((float) Utility::getUsedPSRAMHeap()
@@ -61,17 +69,19 @@ void Platform::onUpdate(Time delta) {
                      Utility::getUsedPSRAMHeap(), Utility::getTotalPSRAMHeap(), psramPercent,
                      p_battery->getPercent(), p_battery->getVoltage(),
                      p_battery->isExternalPower() ? ", usb" : "", m_runtime_minutes);
-            m_stats_pos = 0;
+#ifdef PICO_BUILD
+            log_line_start(m_stats);
+#else
+            printf("%s", m_stats);
+#endif
         }
     }
 
+#ifdef PICO_BUILD
     // the stats line, a piece per frame: at 115200 bauds the UART's 32 character buffer takes one without
     // waiting, the whole line would stop the program for 13 ms (a frame lost each second)
-    if (m_stats[m_stats_pos]) {
-        const auto n = (int) std::min<size_t>(24, strlen(m_stats + m_stats_pos));
-        printf("%.*s", n, m_stats + m_stats_pos);
-        m_stats_pos = (uint16_t) (m_stats_pos + n);
-    }
+    log_line_step(24);
+#endif
 
     Widget::onUpdate(delta);
 

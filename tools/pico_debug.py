@@ -155,6 +155,7 @@ class App:
         self.pending_release = {}   # key code -> after id (X11 key repeat sends release + press pairs)
         self.mask = -1              # last mask sent
         self.last_sent = 0.0
+        self.cr = False             # the last read ended with "\r"
         self.partial = ''           # log text after the last newline
 
         root.title('pico_debug: ' + port.path)
@@ -326,7 +327,12 @@ class App:
             self.connected = False
             self.stale.update(self.held)
         elif data:
-            text = data.decode('utf-8', 'replace').replace('\r\n', '\n').replace('\r', '\n')
+            text = data.decode('utf-8', 'replace')
+            # a line end ("\r\n") can be cut between two reads
+            if self.cr and text.startswith('\n'):
+                text = text[1:]
+            self.cr = data.endswith(b'\r')
+            text = text.replace('\r\n', '\n').replace('\r', '\n')
             self.append(text)
             # the device restarted (quitting a game reboots it): keys still held from before would be
             # fresh presses to the new firmware (START + SELECT relaunching, toggling menus...)

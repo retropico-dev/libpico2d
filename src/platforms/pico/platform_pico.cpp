@@ -10,6 +10,7 @@
 #include <hardware/watchdog.h>
 #include "platform.h"
 #include "platform_pico.h"
+#include "log_line.h"
 #include "pinout.h"
 
 #if defined(PICO_RP2350)
@@ -200,6 +201,7 @@ PicoPlatform::PicoPlatform(const Display::Settings &displaySettings) : Platform(
     // DEBUG
 #if defined(PICO_DEBUG_UART) || defined(PICO_DEBUG_USB)
     // initialise USB serial connection for debugging
+    log_line_init();
     stdio_init_all();
 #if defined(PICO_DEBUG_USB) && !defined(P2D_NO_STDIO_USB)
     // wait for usb serial

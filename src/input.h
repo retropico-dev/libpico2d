@@ -50,6 +50,9 @@ namespace p2d {
         // get buttons state without delay handling
         virtual uint16_t getRawButtons() { return m_raw_buttons; }
 
+        // forget the buttons of this update (getButtons(); the raw ones stay)
+        void clearButtons() { m_buttons = 0; }
+
         uint16_t getRepeatDelay() { return m_repeatDelayMs; };
 
         void setRepeatDelay(uint16_t ms) { m_repeatDelayMs = ms; };
