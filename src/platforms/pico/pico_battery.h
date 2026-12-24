@@ -13,6 +13,8 @@ namespace p2d {
     private:
         [[nodiscard]] float getVoltageRaw() const override;
 
+        [[nodiscard]] bool readExternalPower(float raw) const override;
+
         bool m_adc = false;     // the pin is an ADC input
     };
 }

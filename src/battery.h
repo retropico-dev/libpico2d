@@ -14,17 +14,23 @@ namespace p2d {
         virtual ~Battery() = default;
 
         // a sample every 500 ms, the level is their average over 5 s (the very first one is used as is,
-        // so there is a level at once)
+        // so there is a level at once, also when USB is plugged in or out)
         void loop() {
-            if (m_first) {
-                m_first = false;
-                setVoltage(getVoltageRaw());
-            }
-
-            if (m_sample_clock.getElapsedTime().asMilliseconds() >= 500) {
+            if (m_first || m_sample_clock.getElapsedTime().asMilliseconds() >= 500) {
                 m_sample_clock.restart();
-                m_voltage_average += getVoltageRaw();
-                m_get_voltage_count++;
+                const float raw = getVoltageRaw();
+                const bool external = readExternalPower(raw);
+                if (m_first || external != m_external) {
+                    m_first = false;
+                    m_external = external;
+                    m_get_voltage_count = 0;
+                    m_voltage_average = 0;
+                    m_clock.restart();
+                    setVoltage(raw);
+                } else {
+                    m_voltage_average += raw;
+                    m_get_voltage_count++;
+                }
             }
 
             if (m_clock.getElapsedTime().asMilliseconds() >= 5000 && m_get_voltage_count) {
@@ -35,13 +41,13 @@ namespace p2d {
             }
         }
 
+        // of the battery; on USB, of the USB supply
         [[nodiscard]] float getVoltage() const { return m_voltage; }
 
         [[nodiscard]] uint8_t getPercent() const { return m_percent; }
 
-        // more than a LiPo cell can have (4.2 V): this is the USB / charger supply, the level of the
-        // battery itself is unknown (100% is reported)
-        [[nodiscard]] bool isExternalPower() const { return m_voltage > 4.25f; }
+        // powered by USB: the level of the battery itself is unknown (100% is reported)
+        [[nodiscard]] bool isExternalPower() const { return m_external; }
 
         // charge of a LiPo cell at a voltage, under a light load (it falls slowly around 3.7 - 3.8 V,
         // then quickly)
@@ -62,13 +68,20 @@ namespace p2d {
         // false: the voltage can't be read (no sense pin on this board)
         [[nodiscard]] bool isAvailable() const { return m_voltage > 1.0f; }
 
+    protected:
+        // without a pin that tells: more than a LiPo cell can have (4.2 V)
+        [[nodiscard]] virtual bool readExternalPower(float raw) const { return raw + m_drop > 4.25f; }
+
+        float m_drop = 0;       // lost between the battery and the measure (volts)
+
     private:
-        void setVoltage(float v) {
-            m_voltage = v;
-            m_percent = toPercent(v);
+        void setVoltage(float raw) {
+            m_voltage = m_external || raw < 1.0f ? raw : raw + m_drop;
+            m_percent = m_external ? 100 : toPercent(m_voltage);
         }
 
         bool m_first = true;
+        bool m_external = false;
         float m_voltage = 0;
         float m_voltage_average = 0;
         uint32_t m_get_voltage_count = 0;

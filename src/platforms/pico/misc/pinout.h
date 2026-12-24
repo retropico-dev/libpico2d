@@ -64,6 +64,8 @@
 
 // battery voltage (ADC pin, through a 1/3 divider), -1 = none
 #define BAT_PIN_SENSE   (GPIO_PIN_VBAT)
+// high when USB is plugged in, -1 = none
+#define BAT_PIN_VBUS    (GPIO_PIN_VBUS)
 
 // debug UART (picoprobe): GPIO_PIN_UART_TX / GPIO_PIN_UART_RX, passed to the SDK as PICO_DEFAULT_UART(_TX/_RX_PIN)
 // by cmake/GpioConfig.cmake

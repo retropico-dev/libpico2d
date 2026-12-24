@@ -28,6 +28,9 @@ set(PICO2D_LCD_MHZ "90" CACHE STRING "LCD SPI clock in MHz (default 90)")
 # SD card clock cap in MHz (0: none, the card's speed: 24 MHz, or 40 MHz with high speed at 360 MHz). Reads
 # are CRC checked and retried, so a lower cap only avoids retries on marginal wiring (e.g. jumper wires)
 set(PICO2D_SD_MAX_MHZ "0" CACHE STRING "SD card clock cap in MHz (0 = no cap)")
+# What the board loses between the battery and the voltage it measures (GPIO_PIN_VBAT), in mV, added to the
+# reading. Empty: 300 with the rp2040 pinout (the RP2040-Plus measures VSYS, behind a Schottky diode), else 0
+set(PICO2D_BATTERY_DROP_MV "" CACHE STRING "Battery voltage lost before the ADC, in mV (default: from the pinout)")
 set(PICO2D_FLASH_OFFSET_CACHE "0x500000" CACHE STRING "Flash offset of the raw cache area (default 5 MB)")
 set(PICO2D_FLASH_OFFSET_FATFS "0x600000" CACHE STRING "Flash offset of the flash: FatFs, up to the end of the flash (default 6 MB)")
 
@@ -165,6 +168,16 @@ if (PICO_BOARD)
 
     # gpio pinout (cmake/GpioConfig.cmake)
     add_pico2d_gpio_definitions(PLATFORM_FLAGS)
+
+    set(_p2d_drop "${PICO2D_BATTERY_DROP_MV}")
+    if (_p2d_drop STREQUAL "")
+        set(_p2d_drop 0)
+        if (PICO2D_PINOUT STREQUAL "rp2040")
+            set(_p2d_drop 300)
+        endif ()
+    endif ()
+    message(STATUS "battery drop: ${_p2d_drop} mV")
+    list(APPEND PLATFORM_FLAGS -DP2D_BATTERY_DROP_MV=${_p2d_drop})
 
     message(STATUS "platform: ${PICO_PLATFORM}")
     if (PICO_PLATFORM STREQUAL "rp2040")

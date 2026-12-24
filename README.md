@@ -161,6 +161,7 @@ directory resets the pins to the new table.
 | `PICO2D_RP2350_SYS_KHZ` | 360000 | RP2350 system clock in kHz, with or without PSRAM (must be exact from the 12 MHz crystal) |
 | `PICO2D_LCD_MHZ` | 90 | LCD SPI clock in MHz, at most half the system clock. The clock used is the system clock divided by a whole number, at or below this one (90 at 360 MHz, 74.4 at 372). Lower it if the picture is corrupted; an application can choose at run time (`p2d_lcd_mhz()`) |
 | `PICO2D_SD_MAX_MHZ` | 0 (no cap) | SD card clock cap in MHz. Reads and writes are CRC checked and retried, so this only avoids retries on marginal wiring (e.g. 15 for jumper wires) |
+| `PICO2D_BATTERY_DROP_MV` | 300 with the `rp2040` pinout, else 0 | What the board loses between the battery and the voltage it measures, in mV, added to the reading (the Waveshare RP2040-Plus measures VSYS, behind a Schottky diode) |
 | `PICO_DEBUG_UART` / `PICO_DEBUG_USB` | OFF | stdio on UART0 or USB |
 | `PICO2D_FLASH_OFFSET_CACHE` | `0x500000` | raw flash area (see above) |
 | `PICO2D_FLASH_OFFSET_FATFS` | `0x600000` | start of `flash:` |
