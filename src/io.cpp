@@ -31,7 +31,8 @@ static uint64_t now_us() { return time_us_64(); }
 using namespace p2d;
 
 // the sector window ends the structure and has room for the flash's 4 KB sectors: the sd card's are 512
-// bytes, the rest of its window is never used (3.5 KB)
+// bytes, the rest of its window is never used (3.5 KB). FatFs must not touch more than SS(fs) bytes of it:
+// ff.c is changed for that where it clears the window (sync_fs, dir_clear), keep it when updating FatFs
 static_assert(offsetof(FATFS, win) + FF_MAX_SS + 8 >= sizeof(FATFS), "win must be the last member");
 alignas(FATFS) static uint8_t sd_fs_mem[offsetof(FATFS, win) + FF_MIN_SS];
 static FATFS &sd_fs = *reinterpret_cast<FATFS *>(sd_fs_mem);
