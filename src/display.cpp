@@ -2,6 +2,7 @@
 // Created by cpasjuste on 05/06/23.
 //
 
+#include <algorithm>
 #include "platform.h"
 
 using namespace p2d;
@@ -17,6 +18,49 @@ Display::Display(const Utility::Vec2i &displaySize, const Utility::Vec2i &render
     m_buffering = buffering;
     m_format = format;
     m_pitch = m_renderSize.x * m_bpp;
+}
+
+void Display::drawPixel(int16_t x, int16_t y, uint16_t color) {
+    const auto pixels = directPixels();
+    if (!pixels) return put(x, y, color);
+    if (x < 0 || y < 0 || x >= m_renderSize.x || y >= m_renderSize.y || color == m_colorKey
+        || x < m_clip.x || y < m_clip.y || x >= m_clip.x + m_clip.w || y >= m_clip.y + m_clip.h) return;
+    pixels[y * m_renderSize.x + x] = color;
+}
+
+void Display::fillRect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color) {
+    const auto pixels = directPixels();
+    if (!pixels || w <= 0 || h <= 0) return Adafruit_GFX::fillRect(x, y, w, h, color);
+    if (color == m_colorKey) return;
+    const int x0 = std::max({(int) x, (int) m_clip.x, 0});
+    const int y0 = std::max({(int) y, (int) m_clip.y, 0});
+    const int x1 = std::min({x + w, m_clip.x + m_clip.w, (int) m_renderSize.x});
+    const int y1 = std::min({y + h, m_clip.y + m_clip.h, (int) m_renderSize.y});
+    if (x0 >= x1) return;
+    const uint32_t color2 = (uint32_t) color << 16 | color;
+    for (int row = y0; row < y1; row++) {
+        auto p = pixels + row * m_renderSize.x + x0;
+        int n = x1 - x0;
+        if ((uintptr_t) p & 2) {
+            *p++ = color;
+            n--;
+        }
+        // two pixels at a time
+        auto p2 = (uint32_t *) p;
+        for (; n >= 8; n -= 8, p2 += 4) p2[0] = p2[1] = p2[2] = p2[3] = color2;
+        for (; n >= 2; n -= 2) *p2++ = color2;
+        if (n > 0) *(uint16_t *) p2 = color;
+    }
+}
+
+void Display::drawFastHLine(int16_t x, int16_t y, int16_t w, uint16_t color) {
+    if (directPixels() && w > 0) fillRect(x, y, w, 1, color);
+    else Adafruit_GFX::drawFastHLine(x, y, w, color);
+}
+
+void Display::drawFastVLine(int16_t x, int16_t y, int16_t h, uint16_t color) {
+    if (directPixels() && h > 0) fillRect(x, y, 1, h, color);
+    else Adafruit_GFX::drawFastVLine(x, y, h, color);
 }
 
 void in_ram(Display::put)(const uint16_t *buffer, uint32_t count) {

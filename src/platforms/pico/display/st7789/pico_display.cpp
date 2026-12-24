@@ -144,6 +144,14 @@ void in_ram(PicoDisplay::flip)() {
         __atomic_store_n(&core1_busy, 1, __ATOMIC_SEQ_CST);
         multicore_fifo_push_blocking(cmd_flip.full);
 
+        // not scaled: a buffer is sent by dma, in the background. The next one to draw to may still be on the
+        // wire: wait for core1 to start this one (scaled: core1 is done with it already)
+        const auto size = p_surfaces[m_bufferIndex]->getSize();
+        if (size == m_displaySize || size == Utility::Vec2i(m_renderBounds.w, m_renderBounds.h)) {
+            while (__atomic_load_n(&core1_busy, __ATOMIC_SEQ_CST)) {
+            }
+        }
+
         // flip buffers
         m_bufferIndex = !m_bufferIndex;
     } else {

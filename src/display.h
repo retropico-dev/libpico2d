@@ -142,6 +142,13 @@ namespace p2d {
             drawText(pos.x, pos.y, text);
         }
 
+        // straight to the frame buffer if there is one (Adafruit GFX does all this pixel by pixel)
+        void fillRect(int16_t x, int16_t y, int16_t w, int16_t h, uint16_t color) override;
+
+        void drawFastHLine(int16_t x, int16_t y, int16_t w, uint16_t color) override;
+
+        void drawFastVLine(int16_t x, int16_t y, int16_t h, uint16_t color) override;
+
         void setClipArea(const Utility::Vec4i &clipArea) {
             m_clip = clipArea;
         }
@@ -191,8 +198,13 @@ namespace p2d {
             return p_surfaces[index];
         }
 
-        void drawPixel(int16_t x, int16_t y, uint16_t color) override {
-            put(x, y, color);
+        void drawPixel(int16_t x, int16_t y, uint16_t color) override;
+
+    private:
+        // the frame buffer, when there is one that can be written directly (rgb565)
+        [[nodiscard]] uint16_t *directPixels() const {
+            const auto surface = p_surfaces[m_bufferIndex];
+            return surface && m_format == Format::RGB565 ? (uint16_t *) surface->getPixels() : nullptr;
         }
     };
 }
