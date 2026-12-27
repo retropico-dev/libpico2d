@@ -26,6 +26,8 @@ namespace p2d {
 
         void flush() override;
 
+        void setPower(bool on) override;
+
         void setDisplayBounds(int16_t x, int16_t y, uint16_t w, uint16_t h) override;
 
         void setCursor(int16_t x, int16_t y) override;

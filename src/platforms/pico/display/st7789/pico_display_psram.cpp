@@ -142,6 +142,12 @@ __always_inline void in_ram(PicoDisplay::flip)() {
         st7789_push();
     }
 #else
+void PicoDisplay::setPower(bool on) {
+    if (on == m_powered) return;
+    st7789_set_power(on);
+    m_powered = on;
+}
+
     PSram::flush();
     p_ram->read_blocking(s_sram_surfaces[m_bufferIndex], (uint32_t *) frame_buffer, (240 * 240) / 2);
 

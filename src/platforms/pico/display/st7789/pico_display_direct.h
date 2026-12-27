@@ -34,6 +34,8 @@ namespace p2d {
 
         void flush() override;
 
+        void setPower(bool on) override;
+
     private:
         uint8_t m_bit_shift = 0;
 

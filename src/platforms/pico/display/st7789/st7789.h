@@ -91,6 +91,9 @@ void st7789_clear(uint16_t color = 0);
 
 void st7789_flush();
 
+// display and backlight on / off (no transfer may be started meanwhile)
+void st7789_set_power(bool on);
+
 // called repeatedly while st7789_push() waits for the previous transfer (keep it short, a few us)
 extern void (*st7789_idle)();
 

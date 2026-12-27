@@ -299,3 +299,11 @@ void st7789_clear(uint16_t color) {
 void st7789_flush() {
     dma_channel_wait_for_finish_blocking(dma_channel);
 }
+
+void st7789_set_power(bool on) {
+    st7789_flush();
+    // the display itself too: on some boards the backlight is always on
+    if (!on) gpio_put(LCD_PIN_BL, false);
+    st7789_lcd_write_cmd((uint8_t) (on ? ST7789_DISPON : ST7789_DISPOFF));
+    if (on) gpio_put(LCD_PIN_BL, true);
+}

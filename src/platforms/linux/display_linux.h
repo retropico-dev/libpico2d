@@ -30,6 +30,8 @@ namespace p2d {
 
         void flip() override;
 
+        void setPower(bool on) override;
+
     private:
         SDL_Window *p_window = nullptr;
         SDL_Renderer *p_renderer = nullptr;

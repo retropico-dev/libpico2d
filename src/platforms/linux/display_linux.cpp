@@ -134,6 +134,15 @@ void LinuxDisplay::flip() {
     SDL_RenderPresent(p_renderer);
 }
 
+void LinuxDisplay::setPower(bool on) {
+    if (on == m_powered) return;
+    m_powered = on;
+    if (on) return;     // the next picture comes
+    SDL_SetRenderDrawColor(p_renderer, 0, 0, 0, SDL_ALPHA_OPAQUE);
+    SDL_RenderClear(p_renderer);
+    SDL_RenderPresent(p_renderer);
+}
+
 LinuxDisplay::~LinuxDisplay() {
     printf("~LinuxDisplay()\n");
     SDL_DestroyRenderer(p_renderer);

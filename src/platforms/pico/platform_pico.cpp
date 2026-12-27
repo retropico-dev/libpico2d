@@ -7,6 +7,7 @@
 #include <pico/bootrom.h>
 #include <hardware/vreg.h>
 #include <hardware/clocks.h>
+#include <hardware/pll.h>
 #include <hardware/watchdog.h>
 #include "platform.h"
 #include "platform_pico.h"
@@ -173,6 +174,7 @@ PicoPlatform::PicoPlatform(const Display::Settings &displaySettings) : Platform(
         uint vco, d1, d2;
         if (want >= SYS_CLK_KHZ && want <= max_khz && check_sys_clock_khz(want, &vco, &d1, &d2)) sys_khz = want;
     }
+    m_sys_khz = sys_khz;
     // (a watchdog reset keeps the voltage of the previous program: set it for the stock clock too)
     vreg_set_voltage(sys_khz > SYS_CLK_KHZ ? VREG_VOLTAGE_1_30 : VREG_VOLTAGE_DEFAULT);
     if (sys_khz != SYS_CLK_KHZ) {
@@ -254,6 +256,55 @@ void PicoPlatform::reboot(uint32_t watchdog_scratch) {
 
 void PicoPlatform::sleep(const uint32_t ms) {
     sleep_ms(ms);
+}
+
+#if defined(PICO_RP2350) && defined(GPIO_PIN_PSRAM_CS)
+// The PSRAM's read delay and longest burst are counted in system clocks: the timing for a high clock is wrong at a
+// low one. This one is slow but right at both (it is set before the clock changes, and kept until it is back):
+// 1/8 of the system clock, read one system clock after the edge, bursts of at most 320 clocks (6.7 us at 48 MHz).
+static void __no_inline_not_in_flash_func(psram_slow_timing)(bool slow) {
+    static uint32_t normal;
+    const uint32_t irq = save_and_disable_interrupts();
+    if (slow) {
+        normal = qmi_hw->m[1].timing;
+        qmi_hw->m[1].timing = (normal & ~(QMI_M1_TIMING_CLKDIV_BITS | QMI_M1_TIMING_RXDELAY_BITS
+                                          | QMI_M1_TIMING_MAX_SELECT_BITS))
+                              | 8u << QMI_M1_TIMING_CLKDIV_LSB | 2u << QMI_M1_TIMING_RXDELAY_LSB
+                              | 5u << QMI_M1_TIMING_MAX_SELECT_LSB;
+    } else {
+        qmi_hw->m[1].timing = normal;
+    }
+    __dsb();
+    __isb();
+    restore_interrupts(irq);
+}
+#endif
+
+void PicoPlatform::setLowPower(bool on) {
+    // at the stock clock (and voltage) the UART runs from the system clock: leave it alone
+    if (on == m_low_power || m_sys_khz <= SYS_CLK_KHZ || clock_get_hz(clk_peri) != USB_CLK_HZ) return;
+    m_low_power = on;
+    if (on) {
+#if defined(PICO_RP2350) && defined(GPIO_PIN_PSRAM_CS)
+        psram_slow_timing(true);
+#endif
+        // 48 MHz from the USB PLL, as set_sys_clock_khz() does on its way to a new clock (the flash timing suits
+        // both). The peripherals already run from that PLL: the UART and the USB console don't notice.
+        clock_configure_undivided(clk_sys, CLOCKS_CLK_SYS_CTRL_SRC_VALUE_CLKSRC_CLK_SYS_AUX,
+                                  CLOCKS_CLK_SYS_CTRL_AUXSRC_VALUE_CLKSRC_PLL_USB, USB_CLK_HZ);
+        pll_deinit(pll_sys);
+        vreg_set_voltage(VREG_VOLTAGE_DEFAULT);
+        printf("PicoPlatform: low power, %lu MHz\r\n", clock_get_hz(clk_sys) / 1000000);
+    } else {
+        // the voltage first
+        vreg_set_voltage(VREG_VOLTAGE_1_30);
+        busy_wait_us(SYS_CLK_VREG_VOLTAGE_AUTO_ADJUST_DELAY_US);
+        set_sys_clock_khz(m_sys_khz, true);
+#if defined(PICO_RP2350) && defined(GPIO_PIN_PSRAM_CS)
+        psram_slow_timing(false);
+#endif
+        printf("PicoPlatform: back to %lu MHz\r\n", clock_get_hz(clk_sys) / 1000000);
+    }
 }
 
 PicoPlatform::~PicoPlatform() {

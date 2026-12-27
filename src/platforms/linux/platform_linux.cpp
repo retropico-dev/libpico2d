@@ -30,3 +30,9 @@ LinuxPlatform::~LinuxPlatform() {
 void LinuxPlatform::sleep(const uint32_t ms) {
     usleep(ms * 1000);
 }
+
+void LinuxPlatform::setLowPower(const bool on) {
+    static bool s_on = false;
+    if (on != s_on) printf("LinuxPlatform: low power %s\n", on ? "on" : "off");
+    s_on = on;
+}

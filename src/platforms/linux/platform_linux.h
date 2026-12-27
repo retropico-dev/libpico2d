@@ -19,6 +19,8 @@ namespace p2d {
         ~LinuxPlatform() override;
 
         void sleep(uint32_t ms) override;
+
+        void setLowPower(bool on) override;
     };
 }
 

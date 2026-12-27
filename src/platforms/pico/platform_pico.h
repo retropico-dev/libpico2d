@@ -48,6 +48,12 @@ namespace p2d {
         void reboot(uint32_t watchdog_scratch = 0) override;
 
         void sleep(uint32_t ms) override;
+
+        void setLowPower(bool on) override;
+
+    private:
+        uint32_t m_sys_khz = 0;     // the clock chosen at start
+        bool m_low_power = false;
     };
 }
 

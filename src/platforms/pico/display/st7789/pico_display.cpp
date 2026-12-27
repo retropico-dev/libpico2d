@@ -133,6 +133,14 @@ __always_inline void PicoDisplay::clear() {
     }
 }
 
+void PicoDisplay::setPower(bool on) {
+    if (on == m_powered) return;
+    // core1 may still be sending a picture
+    while (__atomic_load_n(&core1_busy, __ATOMIC_SEQ_CST)) tight_loop_contents();
+    st7789_set_power(on);
+    m_powered = on;
+}
+
 void in_ram(PicoDisplay::flip)() {
     if (m_buffering == Buffering::Double) {
         // wait for previous buffer flip if needed

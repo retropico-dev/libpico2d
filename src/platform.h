@@ -36,6 +36,11 @@ namespace p2d {
         virtual void sleep(uint32_t ms) {
         }
 
+        // while waiting for a button, the display off: the lowest clock and voltage that keep the program running.
+        // Before anything else (drawing, sound, sd card, flash writes), back to normal: false.
+        virtual void setLowPower(bool on) {
+        }
+
         void onUpdate(Time delta) override;
 
         bool onInput(const uint16_t &buttons) override;

@@ -102,7 +102,7 @@ bool Platform::onInput(const uint16_t &dummy) {
 }
 
 void Platform::onDraw(const Utility::Vec4i &bounds) {
-    if (p_display) {
+    if (p_display && p_display->isPowered()) {
         // clear screen
         p_display->clear();
 

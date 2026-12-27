@@ -69,6 +69,12 @@ __always_inline void in_ram(PicoDisplayDirectDraw::clear)() {
     st7789_clear(m_clearColor);
 }
 
+void PicoDisplayDirectDraw::setPower(bool on) {
+    if (on == m_powered) return;
+    st7789_set_power(on);
+    m_powered = on;
+}
+
 __always_inline void in_ram(PicoDisplayDirectDraw::flush)() {
     st7789_flush();
 }

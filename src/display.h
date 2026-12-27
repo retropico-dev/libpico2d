@@ -88,6 +88,12 @@ namespace p2d {
         // flush display
         virtual void flush() {}
 
+        // switch the screen off (with its backlight, if it has a pin) and on again. The platform draws nothing
+        // while it is off; the picture is kept.
+        virtual void setPower(bool on) { m_powered = on; }
+
+        [[nodiscard]] bool isPowered() const { return m_powered; }
+
         // put a pixel at current cursor position
         virtual void put(uint16_t color) {};
 
@@ -179,6 +185,7 @@ namespace p2d {
         }
 
     protected:
+        bool m_powered = true;
         int m_bpp = 2;
         int m_pitch = 0;
         Format m_format = Format::RGB565;
